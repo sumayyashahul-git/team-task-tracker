@@ -1,27 +1,44 @@
 import { useEffect, useRef, useState } from 'react';
 import { avatarTone, initials } from '../lib/tasks';
 
-// Lets the user say who they are (used for comments and the activity log)
-// and pick a theme. A sign-in with Cognito would replace the name field.
+// Profile button in the sidebar footer. Sets the display name used for
+// comments and the activity log (Cognito sign-in would replace this), and the theme.
 export default function UserMenu({ actor, onActorChange, theme, onThemeChange, onShowShortcuts }) {
-  const [open, setOpen] = useState(!actor);
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState(actor);
   const ref = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e) => !ref.current?.contains(e.target) && actor && setOpen(false);
+    const onDown = (e) => !ref.current?.contains(e.target) && setOpen(false);
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open, actor]);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
 
   return (
     <div className="user-menu" ref={ref}>
-      <button type="button" className="user-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Your profile and settings">
-        <span className={`avatar avatar-lg tone-${avatarTone(actor)}`}>{initials(actor)}</span>
+      <button
+        type="button"
+        className="user-btn"
+        onClick={() => {
+          setName(actor);
+          setOpen(!open);
+        }}
+        aria-expanded={open}
+      >
+        <span className={`avatar avatar-lg tone-${avatarTone(actor || 'Guest')}`}>{initials(actor || 'Guest')}</span>
+        <span className="user-text">
+          <strong>{actor || 'Guest'}</strong>
+          <span>{actor ? 'Settings and theme' : 'Set your name'}</span>
+        </span>
       </button>
       {open && (
-        <div className="popover" role="dialog" aria-label="Profile and settings">
+        <div className="popover popover-up" role="dialog" aria-label="Profile and settings">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -31,7 +48,7 @@ export default function UserMenu({ actor, onActorChange, theme, onThemeChange, o
             }}
           >
             <label className="popover-label" htmlFor="actor-name">
-              {actor ? 'Your name' : 'Welcome! What should we call you?'}
+              Your name
             </label>
             <div className="inline-form">
               <input id="actor-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sumayya" maxLength={100} autoFocus />

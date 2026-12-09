@@ -41,7 +41,7 @@ function Column({ status, title, ids, tasksById, children, isTarget }) {
   );
 }
 
-export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReorder, onOpen, onLabelClick, flashIds }) {
+export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReorder, onOpen, onLabelClick, flashIds, showProject }) {
   const tasksById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
   // Card ids per column, in board order.
@@ -153,6 +153,7 @@ export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReord
                 onOpen={onOpen}
                 onLabelClick={onLabelClick}
                 flash={flashIds.has(task.id)}
+                showProject={showProject}
               />
             )}
           </Column>
@@ -163,7 +164,7 @@ export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReord
       <DragOverlay dropAnimation={{ duration: 180, easing: 'ease-out' }}>
         {activeTask ? (
           <article className="card card-overlay">
-            <CardBody task={activeTask} />
+            <CardBody task={activeTask} showProject={showProject} />
           </article>
         ) : null}
       </DragOverlay>

@@ -9,12 +9,10 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  id-token: write
   contents: read
 
 env:
   AWS_REGION: eu-north-1
-  AWS_ROLE_ARN: arn:aws:iam::994788128567:role/github-actions-deploy
   FUNCTION_NAME: team-task-tracker-daily-summary
 
 jobs:
@@ -34,15 +32,17 @@ jobs:
         run: npm ci --omit=dev
 
       - name: Check the code parses
-        run: node --check index.mjs
+        run: node --check index.mjs && node --check demo-seed.mjs
 
       - name: Package
-        run: zip -qr function.zip index.mjs package.json node_modules
+        run: zip -qr function.zip index.mjs demo-seed.mjs package.json node_modules
 
-      - name: Sign in to AWS (OIDC, no stored keys)
+      # IAM user keys from GitHub secrets: the sandbox account's SCP blocks OIDC roles.
+      - name: Sign in to AWS
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Update the Lambda code

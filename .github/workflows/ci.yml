@@ -60,4 +60,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --check lambda/index.mjs
+      - run: node --check lambda/index.mjs && node --check lambda/demo-seed.mjs

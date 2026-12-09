@@ -18,13 +18,13 @@ export default function CommandPalette({ commands, tasks, onOpenTask, onClose })
       .map((c) => ({ ...c, kind: 'action' }));
     const found = q
       ? tasks
-          .filter((t) => matches(`${t.title} ${t.assignee || ''} ${t.labels.join(' ')} task-${t.id}`))
+          .filter((t) => matches(`${t.title} ${t.assignee || ''} ${t.labels.join(' ')} ${t.project_key}-${t.id}`))
           .slice(0, 8)
           .map((t) => ({
             id: `task-${t.id}`,
             kind: 'task',
             label: t.title,
-            hint: `${STATUS_LABEL[t.status]}${t.assignee ? ` · ${t.assignee}` : ''}`,
+            hint: `${t.project_key}-${t.id} · ${STATUS_LABEL[t.status]}${t.assignee ? ` · ${t.assignee}` : ''}`,
             run: () => onOpenTask(t),
           }))
       : [];
