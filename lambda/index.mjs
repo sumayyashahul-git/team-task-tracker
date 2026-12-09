@@ -1,4 +1,4 @@
-﻿import pg from 'pg';
+import pg from 'pg';
 
 // Created OUTSIDE the handler on purpose. Lambda keeps the container
 // "warm" between runs, so the next run reuses this connection pool
@@ -24,6 +24,7 @@ export async function handler(event = {}) {
     const overdue = await client.query(
       `UPDATE tasks SET is_overdue = TRUE
        WHERE status <> 'done'
+         AND deleted_at IS NULL
          AND due_date < (NOW() AT TIME ZONE $1)::date
          AND is_overdue = FALSE`,
       [TZ]
@@ -48,6 +49,7 @@ export async function handler(event = {}) {
          COUNT(*) FILTER (WHERE status <> 'done' AND due_date <= $2::date),
          COUNT(*) FILTER (WHERE (created_at AT TIME ZONE $1)::date = $2::date)
        FROM tasks
+       WHERE deleted_at IS NULL -- deleted tasks (kept for "Undo") don't count
        ON CONFLICT (summary_date) DO UPDATE SET
          total_open      = EXCLUDED.total_open,
          completed_today = EXCLUDED.completed_today,

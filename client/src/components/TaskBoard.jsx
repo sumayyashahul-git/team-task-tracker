@@ -1,110 +1,172 @@
-const COLUMNS = [
-  { status: 'todo', title: 'To do' },
-  { status: 'in_progress', title: 'In progress' },
-  { status: 'done', title: 'Done' },
-];
+import { useMemo, useState } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  TouchSensor,
+  closestCorners,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import TaskCard, { CardBody } from './TaskCard';
+import { STATUSES, byBoardOrder, positionAt } from '../lib/tasks';
 
-// The buttons each card shows, depending on which column it's in.
-const ACTIONS = {
-  todo: [{ label: 'Start', to: 'in_progress', primary: true }],
-  in_progress: [
-    { label: 'Back', to: 'todo' },
-    { label: 'Complete', to: 'done', primary: true },
-  ],
-  done: [{ label: 'Reopen', to: 'in_progress' }],
-};
+const COLUMN_ID = (status) => `col:${status}`;
+const isColumnId = (id) => typeof id === 'string' && id.startsWith('col:');
 
-// Today's date in the browser's timezone, as 'YYYY-MM-DD'.
-const today = () => new Date().toLocaleDateString('en-CA');
-
-export function isOverdue(task) {
-  if (task.status === 'done') return false;
-  return Boolean(task.is_overdue || (task.due_date && task.due_date < today()));
-}
-
-// '2026-11-10' -> '10 Nov'. Adding T00:00 makes the browser read it as
-// local midnight instead of UTC, so the day never shifts.
-function formatDate(iso) {
-  return new Date(`${iso}T00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-}
-
-// 'Sumayya Shahul' -> 'SS'
-function initials(name) {
-  return name.trim().split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
-}
-
-function TaskCard({ task, onMove, onDelete }) {
-  const overdue = isOverdue(task);
-
+function Column({ status, title, ids, tasksById, children, isTarget }) {
+  // Lets a card be dropped on an empty column (there's no card to drop on).
+  const { setNodeRef } = useDroppable({ id: COLUMN_ID(status) });
   return (
-    <article className={`card ${task.status === 'done' ? 'card-done' : ''}`}>
-      <div className="card-top">
-        <h3 className="card-title">{task.title}</h3>
-        <span className={`priority priority-${task.priority}`}>{task.priority}</span>
-      </div>
-
-      <div className="card-meta">
-        <span className="assignee">
-          <span className="avatar">{task.assignee ? initials(task.assignee) : '?'}</span>
-          {task.assignee || 'Unassigned'}
-        </span>
-        {task.due_date && (
-          <span className={`due ${overdue ? 'due-overdue' : ''}`}>
-            {overdue && 'Overdue · '}
-            {formatDate(task.due_date)}
+    <section className={`column ${isTarget ? 'column-target' : ''}`} aria-label={title}>
+      <header className="column-header">
+        <span className={`dot dot-${status}`} />
+        <h2>{title}</h2>
+        <span className="count">{ids.length}</span>
+        {status === 'in_progress' && ids.length > 4 && (
+          <span className="wip" title="More than 4 tasks in progress: consider finishing some before starting more">
+            WIP high
           </span>
         )}
-      </div>
-
-      <div className="card-actions">
-        {ACTIONS[task.status].map((action) => (
-          <button
-            key={action.to}
-            className={`btn btn-sm ${action.primary ? 'btn-soft' : 'btn-ghost'}`}
-            onClick={() => onMove(task, action.to)}
-          >
-            {action.label}
-          </button>
-        ))}
-        <button
-          className="btn btn-sm btn-ghost btn-delete"
-          onClick={() => onDelete(task)}
-          aria-label={`Delete ${task.title}`}
-        >
-          Delete
-        </button>
-      </div>
-    </article>
+      </header>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        <div ref={setNodeRef} className="column-body">
+          {ids.length === 0 ? <div className="empty">Drop a task here</div> : ids.map((id) => children(tasksById.get(id)))}
+        </div>
+      </SortableContext>
+    </section>
   );
 }
 
-export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onDelete }) {
-  // Show all three columns, or only the one the user picked.
-  const columns = statusFilter === 'all' ? COLUMNS : COLUMNS.filter((c) => c.status === statusFilter);
+export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReorder, onOpen, onLabelClick, flashIds }) {
+  const tasksById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+
+  // Card ids per column, in board order.
+  const baseColumns = useMemo(() => {
+    const cols = Object.fromEntries(STATUSES.map((s) => [s.value, []]));
+    for (const t of [...tasks].sort(byBoardOrder)) cols[t.status].push(t.id);
+    return cols;
+  }, [tasks]);
+
+  // While dragging we keep our own copy so cards can jump between columns
+  // as the pointer moves, before anything is saved.
+  const [dragColumns, setDragColumns] = useState(null);
+  const [activeId, setActiveId] = useState(null);
+  const columns = dragColumns ?? baseColumns;
+
+  const sensors = useSensors(
+    // Small threshold so a normal click still opens the task.
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  const findColumn = (id, cols = columns) => {
+    if (isColumnId(id)) return id.slice(4);
+    return Object.keys(cols).find((status) => cols[status].includes(id));
+  };
+
+  function handleDragStart({ active }) {
+    setActiveId(active.id);
+    setDragColumns(baseColumns);
+  }
+
+  function handleDragOver({ active, over }) {
+    if (!over) return;
+    setDragColumns((prev) => {
+      const cols = prev ?? baseColumns;
+      const from = findColumn(active.id, cols);
+      const to = findColumn(over.id, cols);
+      if (!from || !to || from === to) return prev;
+      const target = cols[to].filter((id) => id !== active.id);
+      const overIndex = isColumnId(over.id) ? target.length : target.indexOf(over.id);
+      target.splice(overIndex < 0 ? target.length : overIndex, 0, active.id);
+      return { ...cols, [from]: cols[from].filter((id) => id !== active.id), [to]: target };
+    });
+  }
+
+  function handleDragEnd({ active, over }) {
+    const cols = dragColumns ?? baseColumns;
+    setActiveId(null);
+    setDragColumns(null);
+    if (!over) return;
+
+    const task = tasksById.get(active.id);
+    const to = findColumn(over.id, cols);
+    if (!task || !to) return;
+
+    let ids = cols[to];
+    const oldIndex = ids.indexOf(active.id);
+    const overIndex = isColumnId(over.id) ? ids.length - 1 : ids.indexOf(over.id);
+    if (overIndex >= 0 && oldIndex !== overIndex) ids = arrayMove(ids, oldIndex, overIndex);
+
+    const index = ids.indexOf(active.id);
+    const unchanged = to === task.status && baseColumns[to].indexOf(active.id) === index;
+    if (unchanged) return;
+
+    const neighbours = ids.map((id) => tasksById.get(id));
+    onReorder(task, to, positionAt(neighbours, index));
+  }
+
+  const visible = statusFilter === 'all' ? STATUSES : STATUSES.filter((s) => s.value === statusFilter);
+  const activeTask = activeId ? tasksById.get(activeId) : null;
+  const targetColumn = activeId ? findColumn(activeId) : null;
 
   return (
-    <div className={`board ${columns.length === 1 ? 'board-single' : ''}`}>
-      {columns.map((col) => {
-        const items = tasks.filter((t) => t.status === col.status);
-        return (
-          <section key={col.status} className="column">
-            <header className="column-header">
-              <span className={`dot dot-${col.status}`} />
-              <h2>{col.title}</h2>
-              <span className="count">{items.length}</span>
-            </header>
-            <div className="column-body">
-              {items.length === 0 ? (
-                <div className="empty">No tasks</div>
-              ) : (
-                items.map((t) => (
-                  <TaskCard key={t.id} task={t} onMove={onMove} onDelete={onDelete} />
-                ))
-              )}
-            </div>
-          </section>
-        );
-      })}
-    </div>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCorners}
+      onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDragEnd={handleDragEnd}
+      onDragCancel={() => {
+        setActiveId(null);
+        setDragColumns(null);
+      }}
+      accessibility={{
+        announcements: {
+          onDragStart: ({ active }) => `Picked up ${tasksById.get(active.id)?.title}.`,
+          onDragOver: ({ over }) => (over ? `Over ${findColumn(over.id)?.replace('_', ' ')}.` : ''),
+          onDragEnd: ({ over }) => (over ? `Dropped in ${findColumn(over.id)?.replace('_', ' ')}.` : 'Dropped.'),
+          onDragCancel: () => 'Move cancelled.',
+        },
+      }}
+    >
+      <div className={`board ${visible.length === 1 ? 'board-single' : ''}`}>
+        {visible.map((col) => (
+          <Column
+            key={col.value}
+            status={col.value}
+            title={col.label}
+            ids={columns[col.value]}
+            tasksById={tasksById}
+            isTarget={targetColumn === col.value && activeTask?.status !== col.value}
+          >
+            {(task) => (
+              <TaskCard
+                key={task.id}
+                task={task}
+                onMove={onMove}
+                onOpen={onOpen}
+                onLabelClick={onLabelClick}
+                flash={flashIds.has(task.id)}
+              />
+            )}
+          </Column>
+        ))}
+      </div>
+
+      {/* The floating copy that follows the pointer */}
+      <DragOverlay dropAnimation={{ duration: 180, easing: 'ease-out' }}>
+        {activeTask ? (
+          <article className="card card-overlay">
+            <CardBody task={activeTask} />
+          </article>
+        ) : null}
+      </DragOverlay>
+    </DndContext>
   );
 }
