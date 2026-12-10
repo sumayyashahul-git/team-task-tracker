@@ -15,7 +15,7 @@ import Sidebar from './components/Sidebar';
 import UserMenu from './components/UserMenu';
 import ProjectDialog from './components/ProjectDialog';
 import StandupDialog from './components/StandupDialog';
-import { BoardIcon, CalendarIcon, MenuIcon, PencilIcon, PlusIcon, SparkleIcon, TableIcon } from './components/Icons';
+import { BoardIcon, CalendarIcon, DownloadIcon, MenuIcon, PencilIcon, PlusIcon, SparkleIcon, TableIcon } from './components/Icons';
 import { useToast } from './components/Toasts';
 import { useUrlState } from './hooks/useUrlState';
 import { useLiveEvents } from './hooks/useLiveEvents';
@@ -432,7 +432,12 @@ export default function App() {
               </button>
             ))}
             <span className="view-tabs-right">
-              {visible.length} of {projectTasks.length} shown
+              <span className="hide-sm">
+                {visible.length} of {projectTasks.length} shown
+              </span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={exportCsv} title="Download the visible tasks as CSV">
+                <DownloadIcon width={14} height={14} /> Export
+              </button>
             </span>
           </div>
         )}
@@ -449,7 +454,6 @@ export default function App() {
                 onChange={setFilters}
                 counts={counts}
                 searchRef={searchRef}
-                onExport={exportCsv}
                 onClear={clearFilters}
                 filtersActive={filtersActive}
                 assignees={assignees}
