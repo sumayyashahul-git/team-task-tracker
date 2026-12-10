@@ -1,6 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import TaskForm from './components/TaskForm';
+import NewTaskDialog from './components/NewTaskDialog';
 import TaskBoard from './components/TaskBoard';
 import TableView from './components/TableView';
 import CalendarView from './components/CalendarView';
@@ -15,13 +15,13 @@ import Sidebar from './components/Sidebar';
 import UserMenu from './components/UserMenu';
 import ProjectDialog from './components/ProjectDialog';
 import StandupDialog from './components/StandupDialog';
-import { BoardIcon, CalendarIcon, MenuIcon, PencilIcon, SparkleIcon, TableIcon } from './components/Icons';
+import { BoardIcon, CalendarIcon, MenuIcon, PencilIcon, PlusIcon, SparkleIcon, TableIcon } from './components/Icons';
 import { useToast } from './components/Toasts';
 import { useUrlState } from './hooks/useUrlState';
 import { useLiveEvents } from './hooks/useLiveEvents';
 import { useHotkeys } from './hooks/useHotkeys';
 import { applyTheme, getActor, getThemePref, setActor as saveActor } from './lib/prefs';
-import { downloadCsv, isOverdue, today } from './lib/tasks';
+import { avatarTone, downloadCsv, initials, isOverdue, today } from './lib/tasks';
 
 const TASK_VIEWS = [
   { id: 'board', label: 'Board', Icon: BoardIcon, key: 'B' },
@@ -43,12 +43,12 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [standupOpen, setStandupOpen] = useState(false);
   const [projectDialog, setProjectDialog] = useState(null); // null | 'new' | project
+  const [createFor, setCreateFor] = useState(null); // null | { status, projectId }
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [flashIds, setFlashIds] = useState(() => new Set());
   const [drawerKey, setDrawerKey] = useState(0);
   const [dashKey, setDashKey] = useState(0);
 
-  const titleRef = useRef(null);
   const searchRef = useRef(null);
   const view = ['board', 'table', 'calendar', 'dashboard', 'about'].includes(filters.view) ? filters.view : 'board';
   const isTaskView = ['board', 'table', 'calendar'].includes(view);
@@ -59,10 +59,12 @@ export default function App() {
   // ---------- Data ----------
   const refresh = useCallback(async () => {
     try {
-      const [t, p] = await Promise.all([api.getTasks(), api.getProjects()]);
-      setTasks(t);
-      setProjects(p);
-      setLoadError('');
+      // allSettled: if one request fails, still show what the other returned.
+      const [t, p] = await Promise.allSettled([api.getTasks(), api.getProjects()]);
+      if (t.status === 'fulfilled') setTasks(t.value);
+      if (p.status === 'fulfilled') setProjects(p.value);
+      const failed = [t, p].find((r) => r.status === 'rejected');
+      setLoadError(failed ? failed.reason.message : '');
     } catch (err) {
       setLoadError(err.message);
     } finally {
@@ -152,6 +154,36 @@ export default function App() {
     const column = tasks.filter((t) => t.status === status && t.project_id === task.project_id);
     const top = Math.min(0, ...column.map((t) => t.position)) - 1000;
     saveChanges(task, { status, position: top });
+  }
+
+  // Table bulk actions: one optimistic update per task, one toast for all.
+  async function handleBulkUpdate(selection, changes) {
+    for (const task of selection) {
+      if (changes.status) handleMove(task, changes.status);
+      else await saveChanges(task, changes);
+    }
+    toast.success(`Updated ${selection.length} task${selection.length === 1 ? '' : 's'}`);
+  }
+
+  async function handleBulkDelete(selection) {
+    const ids = new Set(selection.map((t) => t.id));
+    const before = tasks;
+    setTasks((prev) => prev.filter((t) => !ids.has(t.id)));
+    try {
+      await Promise.all(selection.map((t) => api.deleteTask(t.id)));
+      toast(`Deleted ${selection.length} task${selection.length === 1 ? '' : 's'}`, {
+        action: {
+          label: 'Undo',
+          onClick: async () => {
+            await Promise.all(selection.map((t) => api.restoreTask(t.id).catch(() => null)));
+            refresh();
+          },
+        },
+      });
+    } catch (err) {
+      setTasks(before);
+      toast.error(err.message);
+    }
   }
 
   const handleReorder = (task, status, position) => saveChanges(task, status === task.status ? { position } : { status, position });
@@ -261,10 +293,9 @@ export default function App() {
   const totals = { open: tasks.filter((t) => t.status !== 'done').length, overdue: tasks.filter(isOverdue).length };
 
   const goView = (v) => setFilters({ view: v, ...(['dashboard', 'about'].includes(v) ? { task: '' } : {}) });
-  const newTask = () => {
-    if (!isTaskView) goView('board');
-    setTimeout(() => titleRef.current?.focus(), 0);
-  };
+  const newTask = (status = 'todo') => setCreateFor({ status, projectId: currentProject?.id });
+  // People working on what's on screen, for the avatar stack in the header.
+  const members = [...new Set(projectTasks.filter((t) => t.status !== 'done').map((t) => t.assignee).filter(Boolean))];
   const exportCsv = () => {
     downloadCsv(visible, `tasks-${currentProject ? currentProject.key.toLowerCase() : 'all'}-${today()}.csv`);
     toast(`Exported ${visible.length} tasks`);
@@ -273,7 +304,7 @@ export default function App() {
   // ---------- Keyboard ----------
   useHotkeys({
     'mod+k': () => setPaletteOpen((o) => !o),
-    n: newTask,
+    n: () => newTask(),
     '/': () => {
       if (!isTaskView) goView('board');
       setTimeout(() => searchRef.current?.focus(), 0);
@@ -287,7 +318,7 @@ export default function App() {
   });
 
   const commands = [
-    { id: 'new', label: 'Create a new task', shortcut: 'N', keywords: 'add', run: newTask },
+    { id: 'new', label: 'Create a new task', shortcut: 'N', keywords: 'add', run: () => newTask() },
     { id: 'standup', label: 'Generate daily standup', shortcut: 'S', keywords: 'ai summary report bedrock', run: () => setStandupOpen(true) },
     ...TASK_VIEWS.map((v) => ({ id: v.id, label: `Show ${v.label.toLowerCase()} view`, shortcut: v.key, run: () => goView(v.id) })),
     { id: 'dash', label: 'Go to insights', shortcut: 'I', keywords: 'dashboard analytics charts', run: () => goView('dashboard') },
@@ -332,6 +363,25 @@ export default function App() {
             <MenuIcon />
           </button>
           <div className="heading">
+            <nav className="breadcrumbs" aria-label="Breadcrumb">
+              <span>Workspace</span>
+              <span className="crumb-sep">/</span>
+              {view === 'about' ? (
+                <span>About</span>
+              ) : view === 'dashboard' ? (
+                <span>Insights</span>
+              ) : currentProject ? (
+                <>
+                  <button type="button" className="crumb-link" onClick={() => setFilters({ project: '' })}>
+                    Projects
+                  </button>
+                  <span className="crumb-sep">/</span>
+                  <span>{currentProject.key}</span>
+                </>
+              ) : (
+                <span>All tasks</span>
+              )}
+            </nav>
             <div className="heading-row">
               {currentProject && view !== 'about' && <span className="project-badge" style={{ background: currentProject.color }}>{currentProject.key}</span>}
               <h1>{heading}</h1>
@@ -350,12 +400,27 @@ export default function App() {
             )}
           </div>
           <div className="header-actions">
+            {isTaskView && members.length > 0 && (
+              <div className="avatar-stack" title={`Working on open tasks: ${members.join(', ')}`}>
+                {members.slice(0, 4).map((m) => (
+                  <button key={m} type="button" className={`avatar avatar-md tone-${avatarTone(m)}`} onClick={() => setFilters({ assignee: filters.assignee === m ? '' : m })} aria-label={`Show ${m}'s tasks`}>
+                    {initials(m)}
+                  </button>
+                ))}
+                {members.length > 4 && <span className="avatar avatar-md avatar-more">+{members.length - 4}</span>}
+              </div>
+            )}
+            <StatusIndicator live={live} />
             {view !== 'about' && (
-              <button type="button" className="btn btn-ai-solid" onClick={() => setStandupOpen(true)} title="Generate today's standup (S)">
+              <button type="button" className="btn btn-ai" onClick={() => setStandupOpen(true)} title="Generate today's standup (S)">
                 <SparkleIcon /> <span className="hide-sm">Standup</span>
               </button>
             )}
-            <StatusIndicator live={live} />
+            {view !== 'about' && (
+              <button type="button" className="btn btn-primary" onClick={() => newTask()} title="New task (N)">
+                <PlusIcon /> <span className="hide-sm">New task</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -366,20 +431,9 @@ export default function App() {
                 <Icon /> {label}
               </button>
             ))}
-            <label className="filter view-tabs-right">
-              <span className="hide-sm">Assignee</span>
-              <select value={filters.assignee} onChange={(e) => setFilters({ assignee: e.target.value })}>
-                <option value="">Everyone</option>
-                {actor && assignees.includes(actor) && <option value={actor}>Me ({actor})</option>}
-                {assignees
-                  .filter((n) => n !== actor)
-                  .map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <span className="view-tabs-right">
+              {visible.length} of {projectTasks.length} shown
+            </span>
           </div>
         )}
 
@@ -390,8 +444,6 @@ export default function App() {
             <Dashboard refreshKey={dashKey} project={currentProject?.id} onOpenTask={openTask} onFilter={(f) => setFilters({ ...f, view: 'board' })} />
           ) : (
             <>
-              {view !== 'calendar' && <TaskForm onCreate={handleCreate} titleRef={titleRef} assignees={assignees} projects={projects} currentProject={currentProject} />}
-
               <BoardToolbar
                 filters={{ ...filters, status: statusFilter }}
                 onChange={setFilters}
@@ -400,6 +452,9 @@ export default function App() {
                 onExport={exportCsv}
                 onClear={clearFilters}
                 filtersActive={filtersActive}
+                assignees={assignees}
+                labels={labels}
+                actor={actor}
               />
 
               {loadError && (
@@ -429,7 +484,15 @@ export default function App() {
                   </button>
                 </div>
               ) : view === 'table' ? (
-                <TableView tasks={visible} onOpen={openTask} onUpdate={handleTableUpdate} showProject={!currentProject} />
+                <TableView
+                  tasks={visible}
+                  onOpen={openTask}
+                  onUpdate={handleTableUpdate}
+                  onBulkUpdate={handleBulkUpdate}
+                  onBulkDelete={handleBulkDelete}
+                  showProject={!currentProject}
+                  assignees={assignees}
+                />
               ) : view === 'calendar' ? (
                 <CalendarView tasks={visible} onOpen={openTask} onReschedule={handleReschedule} />
               ) : (
@@ -442,6 +505,7 @@ export default function App() {
                   onLabelClick={(label) => setFilters({ label })}
                   flashIds={flashIds}
                   showProject={!currentProject}
+                  onAdd={newTask}
                 />
               )}
             </>
@@ -465,6 +529,16 @@ export default function App() {
       )}
       {paletteOpen && <CommandPalette commands={commands} tasks={tasks} onOpenTask={openTask} onClose={() => setPaletteOpen(false)} />}
       {helpOpen && <ShortcutsHelp onClose={() => setHelpOpen(false)} />}
+      {createFor && (
+        <NewTaskDialog
+          projects={projects}
+          defaults={createFor}
+          assignees={assignees}
+          knownLabels={labels}
+          onCreate={handleCreate}
+          onClose={() => setCreateFor(null)}
+        />
+      )}
       {standupOpen && <StandupDialog project={currentProject} onClose={() => setStandupOpen(false)} />}
       {projectDialog && (
         <ProjectDialog

@@ -1,27 +1,24 @@
-﻿const STATUS_OPTIONS = [
+﻿import { DownloadIcon, SearchIcon } from './Icons';
+
+const STATUS_OPTIONS = [
   { value: 'all', label: 'All' },
   { value: 'todo', label: 'To do' },
   { value: 'in_progress', label: 'In progress' },
   { value: 'done', label: 'Done' },
 ];
 
-// Presentational only: the parent (App) owns the filter state and
-// passes values down, and this component reports changes back up.
-export default function BoardToolbar({ filters, onChange, counts, searchRef, onExport, onClear, filtersActive }) {
+// One filter bar for every task view. The parent (App) owns the state,
+// which lives in the URL, so any filtered view can be shared as a link.
+export default function BoardToolbar({ filters, onChange, counts, searchRef, onExport, onClear, filtersActive, assignees, labels, actor }) {
   return (
-    <>
+    <div className="filterbar">
       <div className="toolbar">
         <div className="search">
-          <svg className="search-icon" viewBox="0 0 20 20" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M8.5 3a5.5 5.5 0 0 1 4.38 8.83l3.65 3.64a.75.75 0 1 1-1.06 1.06l-3.64-3.65A5.5 5.5 0 1 1 8.5 3Zm0 1.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"
-            />
-          </svg>
+          <SearchIcon className="search-icon" />
           <input
             ref={searchRef}
             type="search"
-            placeholder="Search tasks, people, labels"
+            placeholder="Search tasks, IDs, people, labels"
             value={filters.q}
             onChange={(e) => onChange({ q: e.target.value })}
             aria-label="Search tasks"
@@ -31,8 +28,6 @@ export default function BoardToolbar({ filters, onChange, counts, searchRef, onE
           </kbd>
         </div>
 
-        {/* Segmented control: one option active at a time.
-            aria-pressed tells screen readers which one is selected. */}
         <div className="segmented" role="group" aria-label="Filter by status">
           {STATUS_OPTIONS.map((opt) => (
             <button
@@ -48,19 +43,34 @@ export default function BoardToolbar({ filters, onChange, counts, searchRef, onE
           ))}
         </div>
 
-        <select
-          className="select-compact"
-          value={filters.priority}
-          onChange={(e) => onChange({ priority: e.target.value })}
-          aria-label="Filter by priority"
-        >
-          <option value="">Any priority</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
+        <div className="filter-selects">
+          <select className={`select-compact ${filters.assignee ? 'select-active' : ''}`} value={filters.assignee} onChange={(e) => onChange({ assignee: e.target.value })} aria-label="Filter by assignee">
+            <option value="">Assignee: anyone</option>
+            {actor && assignees.includes(actor) && <option value={actor}>Me ({actor})</option>}
+            {assignees
+              .filter((n) => n !== actor)
+              .map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+          </select>
+          <select className={`select-compact ${filters.priority ? 'select-active' : ''}`} value={filters.priority} onChange={(e) => onChange({ priority: e.target.value })} aria-label="Filter by priority">
+            <option value="">Priority: any</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <select className={`select-compact ${filters.label ? 'select-active' : ''}`} value={filters.label} onChange={(e) => onChange({ label: e.target.value })} aria-label="Filter by label">
+            <option value="">Label: any</option>
+            {labels.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </div>
 
-        {/* Toggle switch: role="switch" + aria-checked is the accessible pattern. */}
         <label className="switch">
           <button
             type="button"
@@ -71,33 +81,20 @@ export default function BoardToolbar({ filters, onChange, counts, searchRef, onE
           >
             <span className="switch-thumb" />
           </button>
-          Overdue only
+          Overdue
         </label>
 
-        <button type="button" className="btn btn-sm btn-secondary" onClick={onExport} title="Download the visible tasks as CSV">
-          Export CSV
-        </button>
-      </div>
-
-      {(filters.label || filters.assignee || filtersActive) && (
-        <div className="active-filters">
-          {filters.label && (
-            <button type="button" className="filter-chip" onClick={() => onChange({ label: '' })}>
-              Label: {filters.label} <span aria-hidden="true">×</span>
-            </button>
-          )}
-          {filters.assignee && (
-            <button type="button" className="filter-chip" onClick={() => onChange({ assignee: '' })}>
-              Assignee: {filters.assignee} <span aria-hidden="true">×</span>
-            </button>
-          )}
+        <div className="toolbar-end">
           {filtersActive && (
-            <button type="button" className="link-btn" onClick={onClear}>
-              Clear all filters
+            <button type="button" className="btn btn-xs btn-ghost" onClick={onClear}>
+              Clear filters
             </button>
           )}
+          <button type="button" className="icon-btn icon-btn-bordered" onClick={onExport} title="Export the visible tasks as CSV" aria-label="Export CSV">
+            <DownloadIcon />
+          </button>
         </div>
-      )}
-    </>
+      </div>
+    </div>
   );
 }

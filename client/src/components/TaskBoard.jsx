@@ -13,35 +13,56 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import TaskCard, { CardBody } from './TaskCard';
 import { STATUSES, byBoardOrder, positionAt } from '../lib/tasks';
+import { PlusIcon } from './Icons';
+
+const DONE_PREVIEW = 6;
 
 const COLUMN_ID = (status) => `col:${status}`;
 const isColumnId = (id) => typeof id === 'string' && id.startsWith('col:');
 
-function Column({ status, title, ids, tasksById, children, isTarget }) {
+function Column({ status, title, ids, tasksById, children, isTarget, onAdd, dragging }) {
   // Lets a card be dropped on an empty column (there's no card to drop on).
   const { setNodeRef } = useDroppable({ id: COLUMN_ID(status) });
+  const [showAll, setShowAll] = useState(false);
+  // Done piles up over time: show the most recent few unless asked (or while dragging).
+  const limit = status === 'done' && !showAll && !dragging ? DONE_PREVIEW : Infinity;
+  const shown = ids.slice(0, limit);
   return (
     <section className={`column ${isTarget ? 'column-target' : ''}`} aria-label={title}>
       <header className="column-header">
-        <span className={`dot dot-${status}`} />
+        <span className={`status-dot status-dot-${status}`} />
         <h2>{title}</h2>
         <span className="count">{ids.length}</span>
         {status === 'in_progress' && ids.length > 4 && (
           <span className="wip" title="More than 4 tasks in progress: consider finishing some before starting more">
-            WIP high
+            WIP limit
           </span>
         )}
+        <button type="button" className="icon-btn icon-btn-sm column-add" onClick={() => onAdd(status)} aria-label={`Add a task to ${title}`} title={`Add to ${title}`}>
+          <PlusIcon width={14} height={14} />
+        </button>
       </header>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <div ref={setNodeRef} className="column-body">
-          {ids.length === 0 ? <div className="empty">Drop a task here</div> : ids.map((id) => children(tasksById.get(id)))}
+          {ids.length === 0 ? (
+            <button type="button" className="empty empty-add" onClick={() => onAdd(status)}>
+              <PlusIcon width={14} height={14} /> Add a task or drop one here
+            </button>
+          ) : (
+            shown.map((id) => children(tasksById.get(id)))
+          )}
+          {ids.length > shown.length && (
+            <button type="button" className="show-more" onClick={() => setShowAll(true)}>
+              Show {ids.length - shown.length} more
+            </button>
+          )}
         </div>
       </SortableContext>
     </section>
   );
 }
 
-export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReorder, onOpen, onLabelClick, flashIds, showProject }) {
+export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReorder, onOpen, onLabelClick, flashIds, showProject, onAdd }) {
   const tasksById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
   // Card ids per column, in board order.
@@ -61,7 +82,11 @@ export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReord
     // Small threshold so a normal click still opens the task.
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+    // Space picks a card up; Enter is left free to open it.
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] },
+    })
   );
 
   const findColumn = (id, cols = columns) => {
@@ -144,6 +169,8 @@ export default function TaskBoard({ tasks, statusFilter = 'all', onMove, onReord
             ids={columns[col.value]}
             tasksById={tasksById}
             isTarget={targetColumn === col.value && activeTask?.status !== col.value}
+            onAdd={onAdd}
+            dragging={Boolean(activeId)}
           >
             {(task) => (
               <TaskCard

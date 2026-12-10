@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { PRIORITIES, STATUSES, avatarTone, dueText, dueTone, initials, labelTone, timeAgo } from '../lib/tasks';
-import { SortIcon } from './Icons';
+import { CloseIcon, PriorityIcon, SortIcon, TrashIcon } from './Icons';
 
 const PRIORITY_RANK = { high: 0, medium: 1, low: 2 };
 const STATUS_RANK = { todo: 0, in_progress: 1, done: 2 };
@@ -16,8 +16,22 @@ const COLUMNS = [
 ];
 
 // A sortable, spreadsheet-style list of the same tasks the board shows.
-export default function TableView({ tasks, onOpen, onUpdate, showProject }) {
+export default function TableView({ tasks, onOpen, onUpdate, onBulkUpdate, onBulkDelete, showProject, assignees }) {
   const [sort, setSort] = useState({ key: 'due_date', dir: 1 });
+  const [selected, setSelected] = useState(() => new Set());
+  // Forget selections for rows that are no longer visible (filtered out or deleted).
+  const visibleSelected = tasks.filter((t) => selected.has(t.id));
+  const allChecked = tasks.length > 0 && visibleSelected.length === tasks.length;
+  const toggleRow = (id) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const bulk = (changes) => {
+    onBulkUpdate(visibleSelected, changes);
+  };
 
   const rows = useMemo(() => {
     const col = COLUMNS.find((c) => c.key === sort.key);
@@ -32,9 +46,61 @@ export default function TableView({ tasks, onOpen, onUpdate, showProject }) {
 
   return (
     <div className="table-wrap">
+      {visibleSelected.length > 0 && (
+        <div className="bulk-bar" role="toolbar" aria-label="Bulk actions">
+          <strong>{visibleSelected.length} selected</strong>
+          <select value="" onChange={(e) => e.target.value && bulk({ status: e.target.value })} aria-label="Set status">
+            <option value="">Set status…</option>
+            {STATUSES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <select value="" onChange={(e) => e.target.value && bulk({ priority: e.target.value })} aria-label="Set priority">
+            <option value="">Set priority…</option>
+            {PRIORITIES.map((p) => (
+              <option key={p} value={p}>
+                {p[0].toUpperCase() + p.slice(1)}
+              </option>
+            ))}
+          </select>
+          <select value="" onChange={(e) => e.target.value && bulk({ assignee: e.target.value === '-' ? '' : e.target.value })} aria-label="Assign to">
+            <option value="">Assign to…</option>
+            {assignees.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+            <option value="-">Unassigned</option>
+          </select>
+          <button
+            type="button"
+            className="btn btn-xs btn-danger-ghost"
+            onClick={() => {
+              onBulkDelete(visibleSelected);
+              setSelected(new Set());
+            }}
+          >
+            <TrashIcon width={13} height={13} /> Delete
+          </button>
+          <button type="button" className="icon-btn icon-btn-sm bulk-close" onClick={() => setSelected(new Set())} aria-label="Clear selection">
+            <CloseIcon width={14} height={14} />
+          </button>
+        </div>
+      )}
       <table className="task-table">
         <thead>
           <tr>
+            <th className="col-check">
+              <input
+                type="checkbox"
+                checked={allChecked}
+                ref={(el) => el && (el.indeterminate = visibleSelected.length > 0 && !allChecked)}
+                onChange={() => setSelected(allChecked ? new Set() : new Set(tasks.map((t) => t.id)))}
+                aria-label="Select all tasks"
+              />
+            </th>
             {COLUMNS.map((c) => (
               <th key={c.key} aria-sort={sort.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'} className={`col-${c.key}`}>
                 <button type="button" onClick={() => toggle(c.key)}>
@@ -47,7 +113,10 @@ export default function TableView({ tasks, onOpen, onUpdate, showProject }) {
         </thead>
         <tbody>
           {rows.map((t) => (
-            <tr key={t.id} onClick={() => onOpen(t)} className={t.status === 'done' ? 'row-done' : ''}>
+            <tr key={t.id} onClick={() => onOpen(t)} className={`${t.status === 'done' ? 'row-done' : ''} ${selected.has(t.id) ? 'row-selected' : ''}`}>
+              <td className="col-check" onClick={(e) => e.stopPropagation()}>
+                <input type="checkbox" checked={selected.has(t.id)} onChange={() => toggleRow(t.id)} aria-label={`Select ${t.title}`} />
+              </td>
               <td className="col-id">
                 <span className="task-key">
                   {showProject && <span className="project-dot" style={{ background: t.project_color }} />}
@@ -78,13 +147,16 @@ export default function TableView({ tasks, onOpen, onUpdate, showProject }) {
                 </select>
               </td>
               <td onClick={(e) => e.stopPropagation()}>
-                <select className={`cell-select priority-select priority-text-${t.priority}`} value={t.priority} onChange={(e) => onUpdate(t, { priority: e.target.value })} aria-label={`Priority of ${t.title}`}>
-                  {PRIORITIES.map((p) => (
-                    <option key={p} value={p}>
-                      {p[0].toUpperCase() + p.slice(1)}
-                    </option>
-                  ))}
-                </select>
+                <span className="cell-prio">
+                  <PriorityIcon priority={t.priority} />
+                  <select className={`cell-select priority-select priority-text-${t.priority}`} value={t.priority} onChange={(e) => onUpdate(t, { priority: e.target.value })} aria-label={`Priority of ${t.title}`}>
+                    {PRIORITIES.map((p) => (
+                      <option key={p} value={p}>
+                        {p[0].toUpperCase() + p.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </span>
               </td>
               <td>
                 <span className="assignee">
