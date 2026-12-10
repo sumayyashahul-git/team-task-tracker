@@ -57,6 +57,9 @@ function validateTask(body, partial = false) {
   if (body.position !== undefined && !Number.isFinite(body.position)) {
     errors.push('position must be a number');
   }
+  if (body.project_id !== undefined && (!Number.isInteger(body.project_id) || body.project_id <= 0)) {
+    errors.push('project_id must be a project id');
+  }
   if (body.version !== undefined && !Number.isInteger(body.version)) {
     errors.push('version must be a whole number');
   }

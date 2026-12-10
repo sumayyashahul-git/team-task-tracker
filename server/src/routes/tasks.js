@@ -7,14 +7,16 @@ const TASK_SELECT = `
   SELECT t.id, t.title, t.description, t.assignee, t.priority, t.status, t.labels,
          t.due_date, t.is_overdue, t.position, t.version,
          t.created_at, t.started_at, t.completed_at, t.updated_at,
+         t.project_id, p.key AS project_key, p.name AS project_name, p.color AS project_color,
          (SELECT COUNT(*)::int FROM subtasks s WHERE s.task_id = t.id)                AS subtask_count,
          (SELECT COUNT(*)::int FROM subtasks s WHERE s.task_id = t.id AND s.is_done)  AS subtask_done,
          (SELECT COUNT(*)::int FROM comments c WHERE c.task_id = t.id)                AS comment_count
-  FROM tasks t`;
+  FROM tasks t
+  JOIN projects p ON p.id = t.project_id`;
 
 // Fields a PATCH may change. Names come from this fixed list, never from the
 // user, so building "SET field = $n" from them is safe from SQL injection.
-const EDITABLE = ['title', 'description', 'assignee', 'priority', 'status', 'due_date', 'labels'];
+const EDITABLE = ['title', 'description', 'assignee', 'priority', 'status', 'due_date', 'labels', 'project_id'];
 
 async function loadTask(db, id) {
   const { rows } = await db.query(`${TASK_SELECT} WHERE t.id = $1 AND t.deleted_at IS NULL`, [id]);
@@ -29,13 +31,26 @@ async function logActivity(db, taskId, actor, action, field = null, from = null,
   );
 }
 
-// New cards go to the top of their column.
-async function topPosition(db, status) {
+// New cards go to the top of their column (within their project).
+async function topPosition(db, projectId, status) {
   const { rows } = await db.query(
-    'SELECT MIN(position) AS min FROM tasks WHERE status = $1 AND deleted_at IS NULL',
-    [status]
+    'SELECT MIN(position) AS min FROM tasks WHERE project_id = $1 AND status = $2 AND deleted_at IS NULL',
+    [projectId, status]
   );
   return rows[0].min === null ? 1000 : rows[0].min - 1000;
+}
+
+// Returns the project's key (e.g. WEB), or throws 400 if it doesn't exist.
+async function requireProject(db, projectId) {
+  const { rows } = await db.query('SELECT key FROM projects WHERE id = $1 AND archived_at IS NULL', [projectId]);
+  if (!rows.length) throw badRequest('project not found');
+  return rows[0].key;
+}
+
+async function defaultProjectId(db) {
+  const { rows } = await db.query('SELECT id FROM projects WHERE archived_at IS NULL ORDER BY position, id LIMIT 1');
+  if (!rows.length) throw badRequest('create a project first');
+  return rows[0].id;
 }
 
 // Turns a request body value into what we store.
@@ -53,13 +68,14 @@ module.exports = function tasksRouter(db) {
 
   // GET /api/tasks?status=todo&assignee=Sumayya&priority=high&label=backend&overdue=true&q=lambda
   router.get('/', async (req, res) => {
-    const where = ['t.deleted_at IS NULL'];
+    const where = ['t.deleted_at IS NULL', 'p.archived_at IS NULL'];
     const params = [];
     const add = (sql, value) => {
       params.push(value);
       where.push(sql.replace('?', `$${params.length}`));
     };
 
+    if (req.query.project) add('t.project_id = ?', parseId(req.query.project, 'project'));
     if (req.query.status) {
       if (!STATUSES.includes(req.query.status)) throw badRequest('unknown status');
       add('t.status = ?', req.query.status);
@@ -115,13 +131,16 @@ module.exports = function tasksRouter(db) {
     const body = req.body;
     const status = body.status || 'todo';
     const id = await withTx(db, req.actor, async (tx) => {
-      const position = await topPosition(tx, status);
+      const projectId = body.project_id ?? (await defaultProjectId(tx));
+      await requireProject(tx, projectId);
+      const position = await topPosition(tx, projectId, status);
       const { rows } = await tx.query(
         `INSERT INTO tasks (title, description, assignee, priority, status, due_date, labels, position,
-                            started_at, completed_at)
+                            started_at, completed_at, project_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
                  CASE WHEN $9 THEN NOW() END,
-                 CASE WHEN $10 THEN NOW() END)
+                 CASE WHEN $10 THEN NOW() END,
+                 $11)
          RETURNING id`,
         [
           clean('title', body.title),
@@ -134,6 +153,7 @@ module.exports = function tasksRouter(db) {
           position,
           status !== 'todo',
           status === 'done',
+          projectId,
         ]
       );
       await logActivity(tx, rows[0].id, req.actor, 'created');
@@ -178,6 +198,14 @@ module.exports = function tasksRouter(db) {
         changes.push({ field, from: current[field], to: value });
       }
 
+      // Moving to another project: log project keys (WEB -> MOB), not ids.
+      const projectChange = changes.find((c) => c.field === 'project_id');
+      if (projectChange) {
+        projectChange.to = await requireProject(tx, projectChange.to);
+        projectChange.from = (await tx.query('SELECT key FROM projects WHERE id = $1', [projectChange.from])).rows[0]?.key;
+        projectChange.field = 'project';
+      }
+
       const statusChange = changes.find((c) => c.field === 'status');
       if (statusChange) {
         if (body.status !== 'todo') sets.push('started_at = COALESCE(started_at, NOW())');
@@ -190,7 +218,9 @@ module.exports = function tasksRouter(db) {
       }
 
       if (body.position !== undefined) set('position', body.position);
-      else if (statusChange) set('position', await topPosition(tx, body.status));
+      else if (statusChange || projectChange) {
+        set('position', await topPosition(tx, body.project_id ?? current.project_id, body.status ?? current.status));
+      }
 
       if (!sets.length) return; // nothing actually changed
 

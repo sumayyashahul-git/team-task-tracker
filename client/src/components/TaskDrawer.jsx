@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useToast } from './Toasts';
 import { PRIORITIES, STATUSES, STATUS_LABEL, avatarTone, initials, labelTone, timeAgo } from '../lib/tasks';
 import { getActor } from '../lib/prefs';
+import { SparkleIcon } from './Icons';
 
 const FIELD_NAMES = { title: 'title', description: 'description', assignee: 'assignee', priority: 'priority', due_date: 'due date', labels: 'labels' };
 
@@ -26,6 +27,7 @@ function describe(a) {
     case 'subtask_reopened':
       return `reopened “${a.to_value}”`;
     case 'updated': {
+      if (a.field === 'project') return `moved this from ${a.from_value} to ${a.to_value}`;
       const field = FIELD_NAMES[a.field] || a.field;
       if (a.field === 'description') return 'edited the description';
       if (!a.to_value) return `cleared the ${field}`;
@@ -47,7 +49,7 @@ function AutoTextarea(props) {
   return <textarea ref={ref} rows={2} {...props} />;
 }
 
-export default function TaskDrawer({ taskId, refreshKey, onClose, onChanged, onDelete, assignees, labels }) {
+export default function TaskDrawer({ taskId, refreshKey, onClose, onChanged, onDelete, assignees, labels, projects, aiEnabled }) {
   const toast = useToast();
   const [task, setTask] = useState(null);
   const [draft, setDraft] = useState({});
@@ -55,6 +57,9 @@ export default function TaskDrawer({ taskId, refreshKey, onClose, onChanged, onD
   const [newLabel, setNewLabel] = useState('');
   const [comment, setComment] = useState('');
   const [tab, setTab] = useState('comments');
+  const [aiBusy, setAiBusy] = useState(null); // 'subtasks' | 'description' | null
+  const [suggestions, setSuggestions] = useState(null);
+  const [picked, setPicked] = useState(() => new Set());
   const panelRef = useRef(null);
   const me = getActor() || 'Guest';
 
@@ -125,6 +130,42 @@ export default function TaskDrawer({ taskId, refreshKey, onClose, onChanged, onD
     }
   }
 
+  // ---- AI assistant (Amazon Bedrock) ----
+  async function suggestSubtasks() {
+    setAiBusy('subtasks');
+    try {
+      const { suggestions: list } = await api.aiSubtasks(task.id);
+      setSuggestions(list);
+      setPicked(new Set(list));
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setAiBusy(null);
+    }
+  }
+
+  async function addSuggestions() {
+    const chosen = suggestions.filter((s) => picked.has(s));
+    setSuggestions(null);
+    await run(async () => {
+      for (const title of chosen) await api.addSubtask(task.id, title);
+    });
+    if (chosen.length) toast.success(`Added ${chosen.length} subtask${chosen.length === 1 ? '' : 's'}`);
+  }
+
+  async function writeDescription() {
+    setAiBusy('description');
+    try {
+      const { description } = await api.aiDescription(task.id);
+      setDraft((d) => ({ ...d, description }));
+      await save({ description });
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setAiBusy(null);
+    }
+  }
+
   function addLabel(e) {
     e.preventDefault();
     const label = newLabel.trim().toLowerCase().replace(/\s+/g, '-').replace(/^#/, '');
@@ -158,7 +199,10 @@ export default function TaskDrawer({ taskId, refreshKey, onClose, onChanged, onD
         ref={panelRef}
       >
         <header className="drawer-header">
-          <span className="drawer-id">TASK-{task.id}</span>
+          <span className="drawer-id">
+            <span className="project-dot" style={{ background: task.project_color }} />
+            {task.project_key}-{task.id}
+          </span>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             ×
           </button>
@@ -175,6 +219,17 @@ export default function TaskDrawer({ taskId, refreshKey, onClose, onChanged, onD
         />
 
         <dl className="fields">
+          <dt>Project</dt>
+          <dd>
+            <select value={task.project_id} onChange={(e) => save({ project_id: Number(e.target.value) })} aria-label="Project">
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </dd>
+
           <dt>Status</dt>
           <dd>
             <select value={task.status} onChange={(e) => save({ status: e.target.value })} aria-label="Status">
@@ -253,7 +308,14 @@ export default function TaskDrawer({ taskId, refreshKey, onClose, onChanged, onD
         </dl>
 
         <section className="drawer-section">
-          <h3>Description</h3>
+          <div className="section-head">
+            <h3>Description</h3>
+            {aiEnabled && (
+              <button type="button" className="btn btn-xs btn-ai" onClick={writeDescription} disabled={Boolean(aiBusy)}>
+                <SparkleIcon width={13} height={13} /> {aiBusy === 'description' ? 'Writing…' : task.description ? 'Improve with AI' : 'Write with AI'}
+              </button>
+            )}
+          </div>
           <AutoTextarea
             className="description"
             value={draft.description}
@@ -265,15 +327,59 @@ export default function TaskDrawer({ taskId, refreshKey, onClose, onChanged, onD
         </section>
 
         <section className="drawer-section">
-          <h3>
-            Checklist
-            {task.subtasks.length > 0 && (
-              <span className="muted">
-                {' '}
-                {done}/{task.subtasks.length}
-              </span>
+          <div className="section-head">
+            <h3>
+              Checklist
+              {task.subtasks.length > 0 && (
+                <span className="muted">
+                  {' '}
+                  {done}/{task.subtasks.length}
+                </span>
+              )}
+            </h3>
+            {aiEnabled && (
+              <button type="button" className="btn btn-xs btn-ai" onClick={suggestSubtasks} disabled={Boolean(aiBusy)}>
+                <SparkleIcon width={13} height={13} /> {aiBusy === 'subtasks' ? 'Thinking…' : 'Suggest subtasks'}
+              </button>
             )}
-          </h3>
+          </div>
+          {aiBusy === 'subtasks' && <div className="ai-shimmer ai-inline">Claude is breaking this task down…</div>}
+          {suggestions && (
+            <div className="ai-suggestions">
+              <div className="ai-suggestions-head">
+                <SparkleIcon width={13} height={13} /> Suggested by AI: pick the ones to add
+              </div>
+              <ul>
+                {suggestions.map((s) => (
+                  <li key={s}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={picked.has(s)}
+                        onChange={() =>
+                          setPicked((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(s)) next.delete(s);
+                            else next.add(s);
+                            return next;
+                          })
+                        }
+                      />
+                      <span>{s}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <div className="ai-suggestions-actions">
+                <button type="button" className="btn btn-xs btn-ghost" onClick={() => setSuggestions(null)}>
+                  Dismiss
+                </button>
+                <button type="button" className="btn btn-xs btn-primary" onClick={addSuggestions} disabled={!picked.size}>
+                  Add {picked.size} subtask{picked.size === 1 ? '' : 's'}
+                </button>
+              </div>
+            </div>
+          )}
           {task.subtasks.length > 0 && (
             <div className="progress progress-lg">
               <div className="progress-track">

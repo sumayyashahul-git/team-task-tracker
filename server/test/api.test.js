@@ -15,6 +15,18 @@ const skip = url ? false : 'TEST_DATABASE_URL not set';
 
 let pool;
 let app;
+let aiCalls = [];
+// Stands in for Amazon Bedrock in tests: records prompts, returns canned text.
+const fakeAi = {
+  enabled: true,
+  model: 'test-model',
+  async complete({ prompt }) {
+    aiCalls.push(prompt);
+    if (prompt.includes('JSON array')) return 'Sure!\n```json\n["Write migration", "Add API route", "Write migration", "Existing step"]\n```';
+    if (prompt.includes('standup')) return '## Highlights\n- Shipped things';
+    return 'Goal: Do the thing.';
+  },
+};
 const as = (name) => ({ 'X-Actor': encodeURIComponent(name) });
 
 before(async () => {
@@ -22,7 +34,7 @@ before(async () => {
   pool = new Pool({ connectionString: url });
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
   await migrate(pool, { log: () => {} });
-  app = createApp(pool, { log: () => {}, rateLimitPerMinute: 10000 });
+  app = createApp(pool, { log: () => {}, rateLimitPerMinute: 10000, ai: fakeAi });
 });
 
 after(async () => {
@@ -31,7 +43,10 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  if (pool) await pool.query('TRUNCATE tasks, daily_summary RESTART IDENTITY CASCADE');
+  if (!pool) return;
+  aiCalls = [];
+  await pool.query('TRUNCATE projects, tasks, daily_summary RESTART IDENTITY CASCADE');
+  await pool.query(`INSERT INTO projects (name, key) VALUES ('General', 'GEN')`);
 });
 
 async function createTask(body = {}, actor = 'Sumayya') {
@@ -186,4 +201,92 @@ test('unknown routes and bad JSON get problem-details errors', { skip }, async (
   const bad = await request(app).post('/api/tasks').set('Content-Type', 'application/json').send('{oops');
   assert.equal(bad.status, 400);
   assert.equal(bad.body.error, 'Request body is not valid JSON');
+});
+
+// ---------- v3: projects, AI, meta ----------
+
+test('projects: create with a suggested key, list with counts, reject duplicate keys', { skip }, async () => {
+  const web = await request(app).post('/api/projects').send({ name: 'Web App', color: '#8b5cf6' });
+  assert.equal(web.status, 201);
+  assert.equal(web.body.key, 'WA');
+  const dup = await request(app).post('/api/projects').send({ name: 'Other', key: 'wa' });
+  assert.equal(dup.status, 409);
+  assert.equal((await request(app).post('/api/projects').send({ name: 'x', color: 'red' })).status, 400);
+
+  await createTask({ project_id: web.body.id });
+  await createTask({ project_id: web.body.id, due_date: '2020-01-01' });
+  const list = (await request(app).get('/api/projects')).body;
+  const row = list.find((p) => p.key === 'WA');
+  assert.equal(row.open_count, 2);
+  assert.equal(row.overdue_count, 1);
+});
+
+test('tasks default to the first project, filter by project, and can move between projects', { skip }, async () => {
+  const mob = (await request(app).post('/api/projects').send({ name: 'Mobile', key: 'MOB' })).body;
+  const t = await createTask();
+  assert.equal(t.project_key, 'GEN');
+  await createTask({ title: 'Phone thing', project_id: mob.id });
+  assert.deepEqual((await request(app).get(`/api/tasks?project=${mob.id}`)).body.map((x) => x.title), ['Phone thing']);
+
+  const moved = await request(app).patch(`/api/tasks/${t.id}`).send({ project_id: mob.id });
+  assert.equal(moved.body.project_key, 'MOB');
+  const detail = (await request(app).get(`/api/tasks/${t.id}`)).body;
+  assert.ok(detail.activity.some((a) => a.field === 'project' && a.from_value === 'GEN' && a.to_value === 'MOB'));
+  assert.equal((await request(app).post('/api/tasks').send({ title: 'x', project_id: 999 })).status, 400);
+});
+
+test('archiving a project hides its tasks; the last project cannot be archived', { skip }, async () => {
+  assert.equal((await request(app).delete('/api/projects/1')).status, 400);
+  const other = (await request(app).post('/api/projects').send({ name: 'Temp' })).body;
+  await createTask({ project_id: other.id });
+  assert.equal((await request(app).delete(`/api/projects/${other.id}`)).status, 204);
+  assert.equal((await request(app).get('/api/tasks')).body.length, 0);
+});
+
+test('analytics can be scoped to one project', { skip }, async () => {
+  const p2 = (await request(app).post('/api/projects').send({ name: 'Second', key: 'SEC' })).body;
+  await createTask();
+  await createTask({ project_id: p2.id });
+  await createTask({ project_id: p2.id });
+  const all = (await request(app).get('/api/analytics?days=7')).body;
+  const one = (await request(app).get(`/api/analytics?days=7&project=${p2.id}`)).body;
+  assert.equal(all.kpis.todo, 3);
+  assert.equal(one.kpis.todo, 2);
+});
+
+test('AI subtasks are parsed, de-duplicated and skip existing ones', { skip }, async () => {
+  const t = await createTask({ title: 'Add login' });
+  await request(app).post(`/api/tasks/${t.id}/subtasks`).send({ title: 'Existing step' });
+  const res = await request(app).post('/api/ai/subtasks').send({ taskId: t.id });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body.suggestions, ['Write migration', 'Add API route']);
+  assert.ok(aiCalls[0].includes('<task>'));
+  assert.equal((await request(app).post('/api/ai/description').send({ taskId: t.id })).body.description, 'Goal: Do the thing.');
+  assert.equal((await request(app).post('/api/ai/subtasks').send({ taskId: 999 })).status, 404);
+});
+
+test('standup uses AI when enabled and falls back to the template when not', { skip }, async () => {
+  const t = await createTask({ title: 'Ship it', assignee: 'Ahmed' });
+  await request(app).patch(`/api/tasks/${t.id}`).send({ status: 'done' });
+  const ai = (await request(app).post('/api/ai/standup').send({})).body;
+  assert.equal(ai.source, 'ai');
+  assert.equal(ai.stats.done, 1);
+
+  const plainApp = createApp(pool, { log: () => {}, ai: { enabled: false, model: null, complete: async () => '' } });
+  const plain = (await request(plainApp).post('/api/ai/standup').send({})).body;
+  await plainApp.locals.events.stop();
+  assert.equal(plain.source, 'template');
+  assert.match(plain.summary, /Ship it \(GEN-\d+\) — Ahmed/);
+});
+
+test('meta and activity feed', { skip }, async () => {
+  const t = await createTask({ title: 'Feed me' }, 'Omar');
+  const meta = (await request(app).get('/api/meta')).body;
+  assert.equal(meta.counts.tasks, 1);
+  assert.equal(meta.ai.enabled, true);
+  assert.equal(meta.database.engine, 'PostgreSQL');
+  const feed = (await request(app).get('/api/activity?limit=5')).body;
+  assert.equal(feed[0].task_id, t.id);
+  assert.equal(feed[0].project_key, 'GEN');
+  assert.equal(feed[0].actor, 'Omar');
 });

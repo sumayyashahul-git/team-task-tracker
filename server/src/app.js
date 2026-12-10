@@ -7,6 +7,10 @@ const rateLimit = require('express-rate-limit');
 const tasksRouter = require('./routes/tasks');
 const summaryRouter = require('./routes/summary');
 const analyticsRouter = require('./routes/analytics');
+const projectsRouter = require('./routes/projects');
+const aiRouter = require('./routes/ai');
+const metaRouter = require('./routes/meta');
+const { createAi } = require('./ai');
 const { createEventBroker } = require('./events');
 const { actorMiddleware } = require('./lib');
 
@@ -36,7 +40,7 @@ function requestLogger(log) {
 
 // The app is built in a function that takes the database.
 // That lets tests pass in their own database.
-function createApp(db, { log = console.log, rateLimitPerMinute = 300 } = {}) {
+function createApp(db, { log = console.log, rateLimitPerMinute = 300, ai = createAi() } = {}) {
   const app = express();
   const events = createEventBroker(db);
   app.locals.events = events;
@@ -96,6 +100,9 @@ function createApp(db, { log = console.log, rateLimitPerMinute = 300 } = {}) {
   app.use('/api/tasks', tasksRouter(db));
   app.use('/api/summary', summaryRouter(db));
   app.use('/api/analytics', analyticsRouter(db));
+  app.use('/api/projects', projectsRouter(db));
+  app.use('/api/ai', aiRouter(db, ai));
+  app.use('/api', metaRouter(db, { ai, events }));
 
   // GET /api/labels : every label in use, most used first (for autocomplete)
   app.get('/api/labels', async (req, res) => {

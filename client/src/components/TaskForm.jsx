@@ -5,9 +5,12 @@ const EMPTY = { title: '', assignee: '', priority: 'medium', due_date: '' };
 
 // Quick add understands shortcuts in the title:
 // "Fix login bug #backend @Ahmed !high due:fri"
-export default function TaskForm({ onCreate, titleRef, assignees }) {
+export default function TaskForm({ onCreate, titleRef, assignees, projects, currentProject }) {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [projectId, setProjectId] = useState('');
+  // Inside a project, new tasks go there; on "All tasks" the user picks one.
+  const targetProject = currentProject?.id ?? (Number(projectId) || projects[0]?.id);
 
   // Returns a change handler for one field, e.g. update('title')
   const update = (field) => (e) => setForm({ ...form, [field]: e.target.value });
@@ -27,6 +30,7 @@ export default function TaskForm({ onCreate, titleRef, assignees }) {
         assignee: parsed.assignee || form.assignee,
         priority: parsed.priority || form.priority,
         due_date: parsed.due_date || form.due_date,
+        project_id: targetProject,
       });
       setForm(EMPTY); // clear only if it saved
     } catch {
@@ -37,7 +41,7 @@ export default function TaskForm({ onCreate, titleRef, assignees }) {
   }
 
   return (
-    <form className="task-form" onSubmit={handleSubmit}>
+    <form className={`task-form ${currentProject ? '' : 'task-form-with-project'}`} onSubmit={handleSubmit}>
       <div className="task-form-title">
         <input
           ref={titleRef}
@@ -62,6 +66,15 @@ export default function TaskForm({ onCreate, titleRef, assignees }) {
           </div>
         ) : null}
       </div>
+      {!currentProject && (
+        <select value={targetProject || ''} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      )}
       <input placeholder="Assignee" value={form.assignee} onChange={update('assignee')} list="form-assignees" aria-label="Assignee" />
       <datalist id="form-assignees">
         {assignees.map((a) => (

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { STATUS_LABEL, avatarTone, initials, timeAgo } from '../lib/tasks';
 
 const RANGES = [7, 14, 30];
 
@@ -235,7 +236,50 @@ function WorkloadChart({ rows }) {
   );
 }
 
-export default function Dashboard({ onFilter, refreshKey }) {
+// What changed recently, across the team.
+function ActivityFeed({ project, refreshKey, onOpenTask }) {
+  const [items, setItems] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getActivity(project, 12)
+      .then((rows) => !cancelled && setItems(rows))
+      .catch(() => !cancelled && setItems([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [project, refreshKey]);
+
+  const verb = (a) => {
+    if (a.action === 'moved') return `moved to ${STATUS_LABEL[a.to_value] || a.to_value}`;
+    if (a.action === 'updated' && a.field === 'project') return `moved to ${a.to_value}`;
+    if (a.action === 'updated') return `updated the ${a.field === 'due_date' ? 'due date' : a.field}`;
+    if (a.action === 'subtask_done') return 'ticked off a subtask on';
+    if (a.action === 'subtask_added') return 'added a subtask to';
+    return a.action;
+  };
+
+  if (!items) return <div className="skeleton" />;
+  if (!items.length) return <div className="empty">No activity yet.</div>;
+  return (
+    <ul className="feed">
+      {items.map((a) => (
+        <li key={a.id}>
+          <span className={`avatar tone-${avatarTone(a.actor)}`}>{initials(a.actor)}</span>
+          <span className="feed-text">
+            <strong>{a.actor}</strong> {verb(a)}{' '}
+            <button type="button" className="link-btn feed-task" onClick={() => onOpenTask(a.task_id)}>
+              {a.task_title}
+            </button>
+          </span>
+          <span className="feed-time">{timeAgo(a.created_at)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default function Dashboard({ onFilter, refreshKey, project, onOpenTask }) {
   const [days, setDays] = useState(14);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -243,13 +287,13 @@ export default function Dashboard({ onFilter, refreshKey }) {
   useEffect(() => {
     let cancelled = false;
     api
-      .getAnalytics(days)
+      .getAnalytics(days, project)
       .then((d) => !cancelled && (setData(d), setError('')))
       .catch((err) => !cancelled && setError(err.message));
     return () => {
       cancelled = true;
     };
-  }, [days, refreshKey]);
+  }, [days, refreshKey, project]);
 
   if (error) return <p className="error">{error}</p>;
   if (!data) {
@@ -326,13 +370,21 @@ export default function Dashboard({ onFilter, refreshKey }) {
         <section className="panel">
           <header className="panel-header">
             <h2>Open tasks per day</h2>
-            <span className="subtitle">Daily snapshot by the AWS Lambda job</span>
+            <span className="subtitle">{project ? 'All projects · ' : ''}Daily snapshot by the AWS Lambda job</span>
           </header>
           {snapshots.length < 2 ? (
             <div className="empty">The daily Lambda job adds one snapshot per day. Check back tomorrow.</div>
           ) : (
             <OpenTrendChart data={snapshots} />
           )}
+        </section>
+
+        <section className="panel panel-tall">
+          <header className="panel-header">
+            <h2>Recent activity</h2>
+            <span className="subtitle">Updates live</span>
+          </header>
+          <ActivityFeed project={project} refreshKey={refreshKey} onOpenTask={onOpenTask} />
         </section>
 
         <section className="panel">

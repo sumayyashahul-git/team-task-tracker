@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { seedDemo } from './demo-seed.mjs';
 
 // Created OUTSIDE the handler on purpose. Lambda keeps the container
 // "warm" between runs, so the next run reuses this connection pool
@@ -12,8 +13,30 @@ const pool = new pg.Pool({
 // "Yesterday" means yesterday in Dubai, not in UTC.
 const TZ = process.env.REPORT_TIMEZONE || 'Asia/Dubai';
 
-// event.date (optional, 'YYYY-MM-DD') lets you re-run the summary for a past day.
+// Two jobs, chosen by the EventBridge rule's input:
+//   {}                          daily summary (event.date 'YYYY-MM-DD' re-runs a past day)
+//   { "action": "reset-demo" }  restore the public demo data (only if DEMO_RESET=true)
 export async function handler(event = {}) {
+  if (event.action === 'reset-demo') return resetDemo();
+  return dailySummary(event);
+}
+
+async function resetDemo() {
+  // Safety switch: this wipes every task, so it must be enabled explicitly on the function.
+  if (process.env.DEMO_RESET !== 'true') {
+    throw new Error('Demo reset is disabled. Set DEMO_RESET=true on this function to allow it.');
+  }
+  const client = await pool.connect();
+  try {
+    const result = await seedDemo(client);
+    console.log(JSON.stringify({ msg: 'demo data restored', ...result }));
+    return result;
+  } finally {
+    client.release();
+  }
+}
+
+async function dailySummary(event) {
   console.log(`Daily summary starting (timezone ${TZ}, requested date ${event.date ?? 'yesterday'})`);
   const client = await pool.connect();
   try {

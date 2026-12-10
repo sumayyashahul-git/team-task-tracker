@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
 // Board filters, the current view and the open task live in the URL
-// (?view=board&q=lambda&status=todo&task=12), so any view can be bookmarked or shared.
-const DEFAULTS = { view: 'board', q: '', status: 'all', assignee: '', priority: '', label: '', overdue: '', task: '' };
+// (?view=board&project=2&q=lambda&status=todo&task=12), so any view can be bookmarked or shared.
+const DEFAULTS = { view: 'board', project: '', q: '', status: 'all', assignee: '', priority: '', label: '', overdue: '', task: '' };
 
 function readUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -42,7 +42,7 @@ export function useUrlState() {
   }, []);
 
   const clearFilters = useCallback(() => {
-    setState((prev) => ({ ...DEFAULTS, view: prev.view, task: prev.task }));
+    setState((prev) => ({ ...DEFAULTS, view: prev.view, project: prev.project, task: prev.task }));
   }, []);
 
   return [state, update, clearFilters];

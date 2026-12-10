@@ -51,6 +51,17 @@ export const api = {
   deleteComment: (taskId, id) => request(`/tasks/${taskId}/comments/${id}`, { method: 'DELETE' }),
 
   getLabels: () => request('/labels'),
-  getAnalytics: (days = 14) => request(`/analytics?days=${days}`),
+  getAnalytics: (days = 14, project) => request(`/analytics?days=${days}${project ? `&project=${project}` : ''}`),
   getHealth: () => request('/health/db'),
+  getMeta: () => request('/meta'),
+  getActivity: (project, limit = 15) => request(`/activity?limit=${limit}${project ? `&project=${project}` : ''}`),
+
+  getProjects: () => request('/projects'),
+  createProject: (project) => request('/projects', json('POST', project)),
+  updateProject: (id, changes) => request(`/projects/${id}`, json('PATCH', changes)),
+  archiveProject: (id) => request(`/projects/${id}`, { method: 'DELETE' }),
+
+  aiSubtasks: (taskId) => request('/ai/subtasks', json('POST', { taskId })),
+  aiDescription: (taskId) => request('/ai/description', json('POST', { taskId })),
+  aiStandup: (projectId) => request('/ai/standup', json('POST', { projectId: projectId || undefined })),
 };

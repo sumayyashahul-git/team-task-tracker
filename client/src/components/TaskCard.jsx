@@ -14,7 +14,7 @@ const ACTIONS = {
   done: [{ label: 'Reopen', to: 'in_progress' }],
 };
 
-export function CardBody({ task, onMove, onOpen, onLabelClick }) {
+export function CardBody({ task, onMove, onOpen, onLabelClick, showProject }) {
   const due = dueText(task);
   const tone = dueTone(task);
   const progress = task.subtask_count ? Math.round((task.subtask_done / task.subtask_count) * 100) : null;
@@ -27,11 +27,15 @@ export function CardBody({ task, onMove, onOpen, onLabelClick }) {
   return (
     <>
       <div className="card-top">
-        <button type="button" className="card-title" onClick={stop(onOpen)}>
-          {task.title}
-        </button>
+        <span className="task-key" title={task.project_name}>
+          {showProject && <span className="project-dot" style={{ background: task.project_color }} />}
+          {task.project_key}-{task.id}
+        </span>
         <span className={`priority priority-${task.priority}`}>{task.priority}</span>
       </div>
+      <button type="button" className="card-title" onClick={stop(onOpen)}>
+        {task.title}
+      </button>
 
       {task.labels?.length > 0 && (
         <div className="labels">
@@ -93,7 +97,7 @@ export function CardBody({ task, onMove, onOpen, onLabelClick }) {
   );
 }
 
-export default function TaskCard({ task, onMove, onOpen, onLabelClick, flash }) {
+export default function TaskCard({ task, onMove, onOpen, onLabelClick, flash, showProject }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     data: { status: task.status },
@@ -115,7 +119,7 @@ export default function TaskCard({ task, onMove, onOpen, onLabelClick, flash }) 
       aria-roledescription="draggable task"
       aria-label={`${task.title}. Press space to pick up and move with arrow keys.`}
     >
-      <CardBody task={task} onMove={onMove} onOpen={() => onOpen(task)} onLabelClick={onLabelClick} />
+      <CardBody task={task} onMove={onMove} onOpen={() => onOpen(task)} onLabelClick={onLabelClick} showProject={showProject} />
     </article>
   );
 }

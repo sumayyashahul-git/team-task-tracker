@@ -1,4 +1,5 @@
 const express = require('express');
+const { parseId } = require('../lib');
 
 const TZ = process.env.REPORT_TIMEZONE || 'Asia/Dubai';
 
@@ -10,6 +11,9 @@ module.exports = function analyticsRouter(db) {
 
   router.get('/', async (req, res) => {
     const days = Math.min(Math.max(parseInt(req.query.days, 10) || 14, 7), 90);
+    const project = req.query.project ? parseId(req.query.project, 'project') : null;
+    // Same filter in every query: live tasks, optionally one project ($3).
+    const scope = `deleted_at IS NULL AND ($3::int IS NULL OR project_id = $3)`;
 
     // "Today" in the team's timezone, and the first day of the range.
     const range = `(NOW() AT TIME ZONE $1)::date - ($2::int - 1)`;
@@ -36,19 +40,19 @@ module.exports = function analyticsRouter(db) {
            COUNT(*) FILTER (WHERE status = 'done' AND due_date IS NOT NULL
                             AND (completed_at AT TIME ZONE $1)::date <= due_date
                             AND (completed_at AT TIME ZONE $1)::date >= ${range})::int AS completed_on_time
-         FROM tasks WHERE deleted_at IS NULL`,
-        [TZ, days]
+         FROM tasks WHERE ${scope}`,
+        [TZ, days, project]
       ),
       // One row per day, including days with nothing (generate_series fills the gaps).
       db.query(
         `SELECT d::date::text AS day,
-                (SELECT COUNT(*) FROM tasks t WHERE t.deleted_at IS NULL
+                (SELECT COUNT(*) FROM tasks t WHERE t.deleted_at IS NULL AND ($3::int IS NULL OR t.project_id = $3)
                    AND (t.created_at AT TIME ZONE $1)::date = d::date)::int AS created,
-                (SELECT COUNT(*) FROM tasks t WHERE t.deleted_at IS NULL AND t.status = 'done'
+                (SELECT COUNT(*) FROM tasks t WHERE t.deleted_at IS NULL AND ($3::int IS NULL OR t.project_id = $3) AND t.status = 'done'
                    AND (t.completed_at AT TIME ZONE $1)::date = d::date)::int AS completed
          FROM generate_series(${range}, (NOW() AT TIME ZONE $1)::date, interval '1 day') AS d
          ORDER BY d`,
-        [TZ, days]
+        [TZ, days, project]
       ),
       db.query(
         `SELECT COALESCE(assignee, 'Unassigned') AS assignee,
@@ -58,26 +62,28 @@ module.exports = function analyticsRouter(db) {
                                  AND (completed_at AT TIME ZONE $1)::date >= ${range})::int AS done,
                 COUNT(*) FILTER (WHERE status <> 'done'
                                  AND (is_overdue OR due_date < (NOW() AT TIME ZONE $1)::date))::int AS overdue
-         FROM tasks WHERE deleted_at IS NULL
+         FROM tasks WHERE ${scope}
          GROUP BY 1
          HAVING COUNT(*) FILTER (WHERE status <> 'done'
                                  OR (completed_at AT TIME ZONE $1)::date >= ${range}) > 0
          ORDER BY COUNT(*) FILTER (WHERE status <> 'done') DESC, 1`,
-        [TZ, days]
+        [TZ, days, project]
       ),
       db.query(
         `SELECT priority, COUNT(*)::int AS count
          FROM tasks
-         WHERE deleted_at IS NULL AND status <> 'done'
+         WHERE ${scope} AND status <> 'done'
            AND (is_overdue OR due_date < (NOW() AT TIME ZONE $1)::date)
+           AND $2::int > 0
          GROUP BY priority`,
-        [TZ]
+        [TZ, days, project]
       ),
       db.query(
         `SELECT label, COUNT(*)::int AS open
          FROM tasks, unnest(labels) AS label
-         WHERE deleted_at IS NULL AND status <> 'done'
-         GROUP BY label ORDER BY open DESC, label LIMIT 8`
+         WHERE ${scope} AND status <> 'done' AND $1::text IS NOT NULL AND $2::int > 0
+         GROUP BY label ORDER BY open DESC, label LIMIT 8`,
+        [TZ, days, project]
       ),
       // Daily snapshots written by the Lambda job
       db.query(
@@ -94,6 +100,7 @@ module.exports = function analyticsRouter(db) {
 
     res.json({
       days,
+      project,
       timezone: TZ,
       kpis: kpis.rows[0],
       throughput: throughput.rows,
