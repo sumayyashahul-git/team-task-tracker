@@ -1187,3 +1187,52 @@ svg .line-dot-progress { fill: var(--series-progress); }
 .chip-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .view-tabs-right { display: inline-flex; align-items: center; gap: 10px; }
 .filterbar .toolbar { flex-wrap: wrap; }
+
+/* ==========================================================================
+   v6: dark navigation rail + modern SaaS workspace
+   ========================================================================== */
+.sidebar {
+  --side-text: #c9cde3;
+  --side-muted: #8b91ae;
+  --side-hover: rgba(255, 255, 255, 0.06);
+  --side-active: rgba(255, 255, 255, 0.1);
+  --side-border: rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, #171b34 0%, #10132a 100%);
+  border-right: 1px solid #0b0e20;
+  color: var(--side-text);
+}
+:root[data-theme='dark'] .sidebar { background: linear-gradient(180deg, #121628 0%, #0c0f1d 100%); border-right-color: var(--border); }
+.sidebar .brand-name { color: #fff; }
+.sidebar-search { background: rgba(255, 255, 255, 0.05); border-color: var(--side-border); color: var(--side-muted); }
+.sidebar-search:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.14); color: var(--side-text); }
+.sidebar-search kbd { background: transparent; border-color: var(--side-border); color: var(--side-muted); }
+.sidebar .side-link { color: var(--side-text); }
+.sidebar .side-link svg { opacity: 0.75; }
+.sidebar .side-link:hover { background: var(--side-hover); color: #fff; }
+.sidebar .side-link.active { background: var(--side-active); color: #fff; border-color: transparent; box-shadow: inset 2px 0 0 #818cf8; }
+.sidebar .side-link.active svg { opacity: 1; color: #a5b4fc; }
+.sidebar .side-count { color: var(--side-muted); }
+.sidebar .side-link.active .side-count { color: #c7d2fe; }
+.sidebar .side-count-danger { color: #fca5a5; }
+.sidebar-section { color: #6f7593; }
+.sidebar .sidebar-section .icon-btn { color: var(--side-muted); }
+.sidebar .sidebar-section .icon-btn:hover { background: var(--side-hover); color: #fff; }
+.sidebar .demo-note { background: rgba(129, 140, 248, 0.1); border: 1px solid rgba(129, 140, 248, 0.25); color: var(--side-muted); }
+.sidebar .demo-note strong { color: #e0e7ff; }
+.sidebar .user-btn:hover { background: var(--side-hover); }
+.sidebar .user-text strong { color: #fff; }
+.sidebar .user-text span { color: var(--side-muted); }
+.sidebar .avatar { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08); }
+/* The settings popover opens from the dark rail but is a normal light/dark surface */
+.sidebar .popover { color: var(--text); }
+.sidebar-scrim { background: rgba(15, 18, 40, 0.5); }
+
+/* Workspace header: a quiet band that separates it from the content */
+.main-header { border-bottom: none; }
+.view-tabs { background: var(--bg); }
+
+/* Denser, crisper type in the workspace */
+.page { padding-top: 18px; }
+.filterbar .search { max-width: 240px; }
+.select-compact { max-width: 165px; }
+.filterbar .segment { height: 28px; font-size: 12.5px; }

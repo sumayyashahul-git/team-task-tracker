@@ -283,7 +283,8 @@ export default function App() {
     in_progress: filtered.filter((t) => t.status === 'in_progress').length,
     done: filtered.filter((t) => t.status === 'done').length,
   };
-  const statusFilter = ['todo', 'in_progress', 'done'].includes(filters.status) ? filters.status : 'all';
+  // On the board the columns already are the statuses, so the status filter only applies to Table and Calendar.
+  const statusFilter = view !== 'board' && ['todo', 'in_progress', 'done'].includes(filters.status) ? filters.status : 'all';
   const visible = statusFilter === 'all' ? filtered : filtered.filter((t) => t.status === statusFilter);
   const filtersActive = Boolean(filters.assignee || term || filters.overdue || filters.priority || filters.label || statusFilter !== 'all');
   const overdueCount = projectTasks.filter(isOverdue).length;
@@ -459,6 +460,7 @@ export default function App() {
                 assignees={assignees}
                 labels={labels}
                 actor={actor}
+                showStatus={view !== 'board'}
               />
 
               {loadError && (

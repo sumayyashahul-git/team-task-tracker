@@ -85,7 +85,7 @@ Because the events come from the database, every container behind the load balan
 - **Fractional positions.** A dropped card takes the midpoint of its neighbours, so reordering updates one row.
 - **Soft delete and an activity log** make Undo trivial and keep a full audit trail.
 - **Migrations on startup under an advisory lock.** A new container migrates before taking traffic. If a migration fails, the container exits and ECS keeps the old version running.
-- **One demo dataset** (`lambda/demo-seed.mjs`), used both by `npm run seed` and by the Lambda's nightly reset. The reset only runs if `DEMO_RESET=true` is set on the function.
+- **One demo dataset** (`server/db/demo-seed.mjs`), loaded automatically the first time the API starts in demo mode, by `npm run seed`, and by the Lambda's nightly reset. The reset only runs if `DEMO_RESET=true` is set on the function.
 - **No login yet.** Users pick a display name, sent in an `X-Actor` header. Amazon Cognito is the planned replacement; only `actorMiddleware` would change.
 
 ## API
