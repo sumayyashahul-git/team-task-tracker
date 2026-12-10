@@ -1,4 +1,4 @@
-﻿import { DownloadIcon, SearchIcon } from './Icons';
+﻿import { SearchIcon } from './Icons';
 
 const STATUS_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -9,7 +9,7 @@ const STATUS_OPTIONS = [
 
 // One filter bar for every task view. The parent (App) owns the state,
 // which lives in the URL, so any filtered view can be shared as a link.
-export default function BoardToolbar({ filters, onChange, counts, searchRef, onExport, onClear, filtersActive, assignees, labels, actor }) {
+export default function BoardToolbar({ filters, onChange, counts, searchRef, onClear, filtersActive, assignees, labels, actor }) {
   return (
     <div className="filterbar">
       <div className="toolbar">
@@ -71,18 +71,14 @@ export default function BoardToolbar({ filters, onChange, counts, searchRef, onE
           </select>
         </div>
 
-        <label className="switch">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={Boolean(filters.overdue)}
-            className={`switch-track ${filters.overdue ? 'on' : ''}`}
-            onClick={() => onChange({ overdue: filters.overdue ? '' : '1' })}
-          >
-            <span className="switch-thumb" />
-          </button>
-          Overdue
-        </label>
+        <button
+          type="button"
+          className={`chip-toggle ${filters.overdue ? 'on' : ''}`}
+          aria-pressed={Boolean(filters.overdue)}
+          onClick={() => onChange({ overdue: filters.overdue ? '' : '1' })}
+        >
+          <span className="chip-dot" /> Overdue
+        </button>
 
         <div className="toolbar-end">
           {filtersActive && (
@@ -90,9 +86,6 @@ export default function BoardToolbar({ filters, onChange, counts, searchRef, onE
               Clear filters
             </button>
           )}
-          <button type="button" className="icon-btn icon-btn-bordered" onClick={onExport} title="Export the visible tasks as CSV" aria-label="Export CSV">
-            <DownloadIcon />
-          </button>
         </div>
       </div>
     </div>

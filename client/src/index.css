@@ -1014,7 +1014,7 @@ svg .line-dot-progress { fill: var(--series-progress); }
 .filterbar .segment { padding: 0 10px; }
 .filterbar .search input, .filterbar .select-compact { height: 34px; }
 .filter-selects { display: flex; gap: 6px; flex-wrap: wrap; }
-.select-compact { font-size: 12.5px; padding: 0 24px 0 10px; color: var(--muted); max-width: 150px; }
+.select-compact { font-size: 12.5px; padding: 0 24px 0 10px; color: var(--muted); max-width: 175px; }
 .select-active { border-color: var(--accent); color: var(--accent); background-color: var(--accent-soft); font-weight: 500; }
 .filterbar .switch { margin-left: 4px; }
 .toolbar-end { margin-left: auto; display: flex; align-items: center; gap: 6px; }
@@ -1139,3 +1139,51 @@ svg .line-dot-progress { fill: var(--series-progress); }
   .view-tabs-right { display: none; }
   .card-quick { opacity: 1; }
 }
+
+/* ==========================================================================
+   v5: clean white surfaces (no grey panels in light mode)
+   ========================================================================== */
+:root:not([data-theme='dark']) {
+  --bg: #ffffff;
+  --surface-2: #ffffff;
+  --surface-3: #f4f5f8;
+  --hover: #f5f6fa;
+}
+.app { background: var(--bg); }
+.sidebar { background: var(--bg); border-right: 1px solid var(--border); }
+.sidebar-search { background: var(--surface); }
+.side-link.active { background: var(--accent-soft); color: var(--accent); border: 1px solid transparent; box-shadow: none; }
+.side-link.active .side-count { color: var(--accent); }
+.demo-note { background: linear-gradient(135deg, rgba(99, 102, 241, 0.06), rgba(14, 165, 233, 0.06)); border: 1px solid var(--accent-soft-hover); }
+
+/* Columns: no panel, just a coloured line on top of each header */
+.column { background: transparent; border: none; border-radius: 0; padding: 0; }
+.column-target { background: transparent; }
+.column-target .column-body { background: var(--accent-soft); border-radius: 10px; outline: 2px dashed var(--accent); outline-offset: 2px; }
+.column-header { border-top: 3px solid var(--border-strong); padding: 10px 2px 12px; border-radius: 0; }
+.column:nth-child(1) .column-header { border-top-color: #94a3b8; }
+.column:has(.status-dot-in_progress) .column-header { border-top-color: #f59e0b; }
+.column:has(.status-dot-done) .column-header { border-top-color: #6366f1; }
+.column:has(.status-dot-todo) .column-header { border-top-color: #94a3b8; }
+.column-body { min-height: 160px; }
+.card { border-color: #e7e9ef; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.04); }
+.card:hover { border-color: #d5d9e2; box-shadow: 0 4px 12px rgba(16, 24, 40, 0.08); }
+:root[data-theme='dark'] .card { border-color: var(--border); }
+.skeleton-card { background-color: var(--surface-3); }
+
+/* Calendar: weekends and other months get a barely-there tint instead of grey */
+:root:not([data-theme='dark']) .cal-weekend, :root:not([data-theme='dark']) .cal-out { background: #fafbfd; }
+
+/* Overdue filter as a chip, so the whole filter bar fits on one line */
+.chip-toggle {
+  font: inherit; font-size: 12.5px; font-weight: 500; height: 34px; padding: 0 12px; border-radius: 8px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+}
+.chip-toggle:hover { border-color: var(--border-strong); color: var(--text); }
+.chip-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--subtle); }
+.chip-toggle.on { color: var(--danger); border-color: var(--danger-border); background: var(--danger-soft); }
+.chip-toggle.on .chip-dot { background: var(--danger); }
+.chip-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.view-tabs-right { display: inline-flex; align-items: center; gap: 10px; }
+.filterbar .toolbar { flex-wrap: wrap; }
