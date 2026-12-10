@@ -1,4 +1,5 @@
-// Demo data for the public site. One source of truth, used by:
+// Demo data for the public site. One source of truth (server/db/demo-seed.mjs), used by:
+//   - the API on first start in DEMO_MODE, when only the default "General" project exists
 //   - the nightly Lambda reset (index.mjs, event { "action": "reset-demo" })
 //   - `npm run seed` in server/ for local development
 // Dates are relative to "now", so the board always looks current.
