@@ -365,8 +365,9 @@ export default function App() {
           </button>
           <div className="heading">
             <nav className="breadcrumbs" aria-label="Breadcrumb">
+              <span className="crumb-dot" style={currentProject && view !== 'about' ? { background: currentProject.color } : undefined} />
               <span>Workspace</span>
-              <span className="crumb-sep">/</span>
+              <span className="crumb-sep">·</span>
               {view === 'about' ? (
                 <span>About</span>
               ) : view === 'dashboard' ? (
@@ -376,7 +377,7 @@ export default function App() {
                   <button type="button" className="crumb-link" onClick={() => setFilters({ project: '' })}>
                     Projects
                   </button>
-                  <span className="crumb-sep">/</span>
+                  <span className="crumb-sep">·</span>
                   <span>{currentProject.key}</span>
                 </>
               ) : (
@@ -385,7 +386,10 @@ export default function App() {
             </nav>
             <div className="heading-row">
               {currentProject && view !== 'about' && <span className="project-badge" style={{ background: currentProject.color }}>{currentProject.key}</span>}
-              <h1>{heading}</h1>
+              <h1>
+                {/* The last word in the accent colour, like an editorial headline */}
+                {heading.split(' ').slice(0, -1).join(' ')} <span className="accent-word">{heading.split(' ').slice(-1)}</span>
+              </h1>
               {currentProject && view !== 'about' && (
                 <button type="button" className="icon-btn icon-btn-sm" onClick={() => setProjectDialog(currentProject)} aria-label="Edit project" title="Edit project">
                   <PencilIcon width={14} height={14} />

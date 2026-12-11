@@ -28,5 +28,5 @@ export function applyTheme(pref) {
   write('ttt.theme', pref);
   const dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0f131c' : '#4f46e5');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#151815' : '#efeee8');
 }

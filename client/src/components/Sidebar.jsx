@@ -57,7 +57,9 @@ export default function Sidebar({
         </nav>
 
         <div className="sidebar-section">
-          <span>Projects</span>
+          <span>
+            <span className="crumb-dot" /> Projects
+          </span>
           <button type="button" className="icon-btn icon-btn-sm" onClick={onNewProject} aria-label="New project" title="New project">
             <PlusIcon />
           </button>
