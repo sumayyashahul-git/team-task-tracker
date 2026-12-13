@@ -1498,3 +1498,40 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 /* A dragged card mustn't keep replaying its entrance animation */
 .card-placeholder, .card-overlay { animation: none !important; }
 :root[data-theme='dark'] .status-dot-done { background: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* ==========================================================================
+   v8: animated arrows
+   ========================================================================== */
+/* Architecture diagram: dashes flow along every connection and a small
+   packet travels each path in sequence, like a request moving through. */
+.arch-flow { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 3 9; opacity: 0.55; animation: flow 1.1s linear infinite; }
+.arch-live .arch-flow, .arch-ai .arch-flow { stroke: var(--lavender); }
+.arch-ship .arch-flow { stroke: var(--terracotta); }
+.arch-packet { fill: var(--accent); stroke: var(--surface); stroke-width: 1.5; }
+.arch-live .arch-packet, .arch-ai .arch-packet { fill: var(--lavender); }
+.arch-ship .arch-packet { fill: var(--terracotta); }
+@keyframes flow { to { stroke-dashoffset: -12; } }
+.arch-node rect { transition: stroke 0.2s, translate 0.2s; }
+.arch-node:hover rect { stroke: var(--accent); }
+
+/* ↗ in the corner of clickable cards, like the roadmap; nudges on hover */
+.highlight, .stat-link, .priority-tile { position: relative; }
+.corner-arrow { position: absolute; right: 14px; bottom: 14px; width: 15px; height: 15px; color: var(--subtle); transition: translate 0.2s ease, color 0.2s ease; }
+.highlight .corner-arrow { top: 16px; bottom: auto; }
+.highlight:hover .corner-arrow, .stat-link:hover .corner-arrow, .priority-tile:hover .corner-arrow { translate: 2px -2px; color: var(--accent); }
+.highlight { transition: translate 0.2s ease, box-shadow 0.2s ease; }
+.highlight:hover { translate: 0 -2px; box-shadow: var(--shadow-hover); }
+
+/* The card's quick-move arrow slides forward on hover */
+.card-quick svg { transition: translate 0.18s ease; }
+.card-quick:hover svg { translate: 2px 0; }
+
+/* Clear filters / Export / view tabs: icon nudges */
+.view-tabs-right .btn svg { transition: translate 0.18s ease; }
+.view-tabs-right .btn:hover svg { translate: 0 2px; }
+/* Make the motion clearly visible: faint base line, bold moving dashes, glowing packets */
+.arch-edge > path:first-child { opacity: 0.35; }
+.arch-flow { stroke-width: 2.2; stroke-dasharray: 2 7; stroke-linecap: round; opacity: 1; animation-duration: 0.8s; }
+.arch-packet { r: 5; filter: drop-shadow(0 0 4px var(--accent)); }
+.arch-live .arch-packet, .arch-ai .arch-packet { filter: drop-shadow(0 0 4px var(--lavender)); }
+.arch-ship .arch-packet { filter: drop-shadow(0 0 4px var(--terracotta)); }

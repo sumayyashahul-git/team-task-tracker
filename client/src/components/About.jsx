@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { GithubIcon, SparkleIcon } from './Icons';
+import { ArrowUpRightIcon, GithubIcon, SparkleIcon } from './Icons';
 
 const REPO = 'https://github.com/sumayyashahul-git/team-task-tracker';
 
@@ -49,12 +49,33 @@ const left = (id) => [NODES[id].x, NODES[id].y + H / 2];
 const top = (id, dx = W / 2) => [NODES[id].x + dx, NODES[id].y];
 const bottom = (id, dx = W / 2) => [NODES[id].x + dx, NODES[id].y + H];
 
-function Arrow({ points, label, dashed, labelAt }) {
+const CYCLE = 3.6; // seconds for one full round of traffic through the diagram
+const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// A connection: the static line, a flowing dashed overlay, and a "packet"
+// that travels along it once per cycle, starting `delay` seconds in.
+// Delays are chained so a request visibly moves browser → Vercel → ALB → ECS → RDS.
+function Arrow({ points, label, dashed, labelAt, delay = 0, travel = 0.7, tone }) {
   const d = points.map(([x, y], i) => `${i ? 'L' : 'M'}${x},${y}`).join(' ');
   const [lx, ly] = labelAt || [(points[0][0] + points[1][0]) / 2, (points[0][1] + points[1][1]) / 2 - 7];
+  const start = delay / CYCLE;
+  const end = Math.min((delay + travel) / CYCLE, 0.97);
   return (
-    <g className={`arch-edge ${dashed ? 'arch-dashed' : ''}`}>
+    <g className={`arch-edge ${dashed ? 'arch-dashed' : ''} ${tone ? `arch-${tone}` : ''}`}>
       <path d={d} markerEnd="url(#arrow)" />
+      <path d={d} className="arch-flow" />
+      {!reducedMotion && (
+        <circle r="5" className="arch-packet" opacity="0">
+          <animateMotion dur={`${CYCLE}s`} repeatCount="indefinite" path={d} keyPoints="0;0;1;1" keyTimes={`0;${start};${end};1`} calcMode="linear" />
+          <animate
+            attributeName="opacity"
+            dur={`${CYCLE}s`}
+            repeatCount="indefinite"
+            values="0;0;1;1;0;0"
+            keyTimes={`0;${start};${start + 0.01};${end};${end + 0.01};1`}
+          />
+        </circle>
+      )}
       {label && (
         <text x={lx} y={ly} textAnchor="middle" className="arch-label">
           {label}
@@ -77,17 +98,17 @@ function ArchitectureDiagram() {
       <path d="M380,36 H950 V386 H195 V284 H380 Z" className="arch-cloud" />
       <text x="396" y="28" className="arch-cloud-label">AWS · eu-north-1 (Stockholm)</text>
 
-      <Arrow points={[right('browser'), left('vercel')]} />
-      <Arrow points={[right('vercel'), left('alb')]} />
-      <Arrow points={[right('alb'), left('ecs')]} />
-      <Arrow points={[right('ecs'), left('rds')]} />
-      <Arrow points={[[ex, ey], [ex, 14], [bx, 14], [bx, by]]} label="live updates · Server-Sent Events" labelAt={[(ex + bx) / 2, 9]} dashed />
-      <Arrow points={[bottom('ecs', 50), top('bedrock', 50)]} label="prompts" labelAt={[NODES.ecs.x + 78, 154]} dashed />
-      <Arrow points={[top('lambda'), bottom('rds')]} label="SQL" labelAt={[NODES.rds.x + W / 2 + 18, 154]} />
-      <Arrow points={[top('events'), bottom('lambda')]} label="cron" labelAt={[NODES.events.x + W / 2 + 20, 274]} />
-      <Arrow points={[[NODES.lambda.x, 225], [765, 225], [765, 329], [NODES.logs.x + W + 2, 329]]} />
-      <Arrow points={[right('github'), left('ecr')]} />
-      <Arrow points={[top('ecr'), [NODES.ecr.x + W / 2, 150], [NODES.ecs.x + 20, 150], bottom('ecs', 20)]} label="rolling deploy" labelAt={[450, 143]} />
+      <Arrow points={[right('browser'), left('vercel')]} delay={0} />
+      <Arrow points={[right('vercel'), left('alb')]} delay={0.45} />
+      <Arrow points={[right('alb'), left('ecs')]} delay={0.9} />
+      <Arrow points={[right('ecs'), left('rds')]} delay={1.35} />
+      <Arrow points={[[ex, ey], [ex, 14], [bx, 14], [bx, by]]} label="live updates · Server-Sent Events" labelAt={[(ex + bx) / 2, 9]} dashed delay={1.9} travel={1.3} tone="live" />
+      <Arrow points={[bottom('ecs', 50), top('bedrock', 50)]} label="prompts" labelAt={[NODES.ecs.x + 78, 154]} dashed delay={1.4} tone="ai" />
+      <Arrow points={[top('lambda'), bottom('rds')]} label="SQL" labelAt={[NODES.rds.x + W / 2 + 18, 154]} delay={2.5} />
+      <Arrow points={[top('events'), bottom('lambda')]} label="cron" labelAt={[NODES.events.x + W / 2 + 20, 274]} delay={2.0} />
+      <Arrow points={[[NODES.lambda.x, 225], [765, 225], [765, 329], [NODES.logs.x + W + 2, 329]]} delay={2.6} />
+      <Arrow points={[right('github'), left('ecr')]} delay={0.2} tone="ship" />
+      <Arrow points={[top('ecr'), [NODES.ecr.x + W / 2, 150], [NODES.ecs.x + 20, 150], bottom('ecs', 20)]} label="rolling deploy" labelAt={[450, 143]} delay={0.8} travel={1.1} tone="ship" />
 
       {Object.keys(NODES).map((id) => (
         <Node key={id} id={id} />
@@ -203,6 +224,7 @@ export default function About({ onNavigate }) {
         <div className="highlights">
           {HIGHLIGHTS.map(([title, text]) => (
             <article key={title} className="highlight">
+              <ArrowUpRightIcon className="corner-arrow" />
               <h3>{title}</h3>
               <p>{text}</p>
             </article>

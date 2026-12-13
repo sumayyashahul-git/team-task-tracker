@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { STATUS_LABEL, avatarTone, initials, timeAgo } from '../lib/tasks';
+import { ArrowUpRightIcon } from './Icons';
 
 const RANGES = [7, 14, 30];
 
@@ -340,6 +341,7 @@ export default function Dashboard({ onFilter, refreshKey, project, onOpenTask })
               <span className="stat-label">{s.label}</span>
               <span className={`stat-value ${s.danger ? 'stat-danger' : ''}`}>{s.value}</span>
               <span className="stat-sub">{s.sub}</span>
+              {s.onClick && <ArrowUpRightIcon className="corner-arrow" />}
             </Tag>
           );
         })}
@@ -396,6 +398,7 @@ export default function Dashboard({ onFilter, refreshKey, project, onOpenTask })
               <button key={p} type="button" className="priority-tile" onClick={() => onFilter({ overdue: '1', priority: p, status: 'all' })}>
                 <span className={`priority priority-${p}`}>{p}</span>
                 <strong>{overdueByPriority[p]}</strong>
+                <ArrowUpRightIcon className="corner-arrow" />
               </button>
             ))}
           </div>
