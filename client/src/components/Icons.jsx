@@ -129,3 +129,4 @@ export function PriorityIcon({ priority, ...props }) {
     </svg>
   );
 }
+export const ArrowUpRightIcon = make(<path d="M7 17 17 7M8 7h9v9" />);
